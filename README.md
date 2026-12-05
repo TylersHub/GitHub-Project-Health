@@ -18,6 +18,8 @@ Many teams depend on libraries maintained by a handful of volunteers. A reposito
 
 Midpoint pitch feedback and how this plan answers it: [docs/pitch_feedback.md](docs/pitch_feedback.md).
 
+Proposed metrics, GitHub API feasibility, and deadline priorities: [docs/metrics_plan.md](docs/metrics_plan.md). This guide proposes a maintenance-neglect outcome; it does not change the existing SQL labels.
+
 ## Team
 
 | # | Name | Role | Main focus | Depends most on |
@@ -40,6 +42,7 @@ db/
 docs/
   data_collection.md
   pitch_feedback.md
+  metrics_plan.md
 .env.example       copy to .env and fill in (never commit .env)
 ```
 
@@ -49,6 +52,8 @@ docs/
 2. Copy `.env.example` to `.env` and fill it in.
 3. Create a fine grained GitHub token with read access to public repositories and put it in `.env`.
 4. Read [db/README.md](db/README.md) before writing any loader or notebook code.
+
+If the database has no tables yet, follow [db/setup.md](db/setup.md). Setup uses the Supabase SQL Editor or an admin Postgres connection, not a public API key.
 
 ## Open decisions
 
