@@ -54,9 +54,11 @@ Comparing B, C and D on the same features separates "are these features useful" 
 
 | Label | Meaning |
 |---|---|
-| `stagnant` | no work: fewer than 5 human commits and no release in the label window, or archived |
-| `stagnant_interaction` | no work and almost no community activity (under 10 new issues, PRs and comments) |
-| `overloaded` | 24 or more new issues and PRs but under 25 percent handled: busy, not dead |
+| `stagnant` | no work: fewer than 5 human commits per 12 months and no release, or archived |
+| `stagnant_interaction` | no work and almost no community activity (under 10 new issues, PRs and comments per 12 months) |
+| `overloaded` | 24 or more new issues and PRs per 12 months but under 25 percent handled: busy, not dead |
+
+Thresholds scale with the label window, so a 6 month label uses half of each bar.
 
 A repo that is `stagnant` but also `overloaded` is the false flag the professor described. Reviewer counts (`pr_reviews`) show whether the bottleneck is approvals.
 
@@ -74,9 +76,9 @@ A repo that is `stagnant` but also `overloaded` is the false flag the professor 
 
 **Rules (to expand in the cleaning notebook):**
 
-1. Bots: flag `[bot]` logins and known automation accounts (dependabot, renovate, github actions, pre-commit ci) in `authors.is_bot`; excluded from every human count.
-2. Identities: commits without a linked account are keyed by a hash of the lowercased email so one person is not split across rows.
-3. Merge commits flagged and excluded from contributor counts.
+1. Bots: the database flags `[bot]` logins and known automation accounts in `authors.is_bot` on insert; excluded from every human count.
+2. Identities: commits without a linked account are keyed by a hash of the lowercased email; when an email and an account are the same person, `canonical_author_id` merges them in every count.
+3. Merge commits: derived from the stored parent count and excluded from contributor counts.
 4. Squash merges: one commit may represent many; PR counts are reported alongside commit counts.
-5. Only data inside the 24 months around t0 is pulled.
+5. History is pulled from 24 months before t0 to the pull date, plus every issue still open; months outside the pulled range are never used.
 6. Snapshot fields (current stars and forks) are not values at t0; treated as such in modeling.

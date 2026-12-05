@@ -10,7 +10,7 @@ Many teams depend on libraries maintained by a handful of volunteers. A reposito
 
 1. **Collect** repository, commit, issue, PR, comment, review and release history from the GitHub API (see [docs/data_collection.md](docs/data_collection.md)).
 2. **Store** everything in a hosted Postgres database (see [db/README.md](db/README.md)).
-3. **Engineer features** over 3, 6, 9, 12, 18 and 24 month windows before t0: bus factor, top contributor share, Gini, retention, burstiness, responsiveness, unmerged PRs.
+3. **Engineer features** over 3, 6, 9, 12, 18 and 24 month windows before t0: bus factor, top contributor share, Gini, retention, burstiness, responsiveness, unmerged PRs. Features and labels are computed inside the database so every notebook uses the same definitions.
 4. **Label** each repo after t0 with three definitions: no work, no interaction, and overloaded (busy but falling behind).
 5. **Model** with several classifiers, starting from a logistic regression baseline (Model A) against the same model with concentration features (Model B).
 6. **Evaluate** with ROC AUC, PR AUC, precision and recall on the stagnant class, on repos and time periods held out from training.

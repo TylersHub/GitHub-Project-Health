@@ -26,6 +26,9 @@ create table ghph.repos (
     archived_detected_at timestamptz,                 -- API gives no archive date; first time we saw it archived
     snapshot_at          timestamptz not null default now()
 );
+comment on column ghph.repos.stars is 'value at snapshot_at, NOT at t0';
+comment on column ghph.repos.forks is 'value at snapshot_at, NOT at t0';
+comment on column ghph.repos.archived_detected_at is 'API gives no archive date; first time we saw it archived';
 
 -- One row per identity. author_key is 'gh:<user id>' for linked accounts
 -- or 'email:<sha256 of lowercased email>' for commits with no linked account.
@@ -36,6 +39,7 @@ create table ghph.authors (
     login          text,
     is_bot         boolean not null default false     -- dependabot, github-actions, renovate, *[bot]
 );
+comment on column ghph.authors.author_key is 'gh:<user id> for linked accounts, email:<sha256 of lowercased email> otherwise';
 
 create table ghph.commits (
     repo_id      bigint not null references ghph.repos(repo_id) on delete cascade,
@@ -115,6 +119,7 @@ create table ghph.repo_features (
     computed_at                timestamptz not null default now(),
     primary key (repo_id, t0)
 );
+comment on column ghph.repo_features.bus_factor_50 is 'fewest human authors covering 50 percent of human commits in the window';
 
 -- Labels use only data from AFTER t0. The definition is written into the table
 -- so nobody can quietly compute it differently in a notebook.
