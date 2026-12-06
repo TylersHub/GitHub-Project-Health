@@ -4,9 +4,14 @@ Hosted Postgres on Supabase (free plan, us-east-1), project `github-project-heal
 All objects live in schema `ghph`, which is not exposed through the Supabase REST API.
 
 For a new project or missing tables, follow [setup.md](setup.md), then run [verify.sql](verify.sql).
-Migrations run in order: `001_init`, `002_pitch_feedback`, `003_audit_fixes`, `004_collection_integrity`.
+Migrations run in order: `001_init`, `002_pitch_feedback`, `003_audit_fixes`, `004_collection_integrity`, `005_maintenance_study`, `006_verified_canonical_humans`.
 The original deployment was documented through 003; inspect your target project rather than assuming any migration is already applied.
 Migration 004 enforces parent issue/PR relationships and records collection coverage. Its presence in this repository does not mean it has been applied to Supabase.
+Migration 005 adds positively identified human accounts, coverage-gated study
+features, and a separate maintenance-neglect outcome. Inspect the target rather
+than assuming that any migration is applied.
+Migration 006 allows an explicitly verified canonical human to resolve an
+otherwise unknown/email identity; it does not guess identity matches.
 
 ## Workflow
 
@@ -27,10 +32,32 @@ Features and labels are computed **in the database**, from one definition, so ev
 
 ```sql
 select ghph.refresh_rollups();                       -- after every load batch
-select ghph.build_features('2024-11-01', w)          -- for w in 3, 6, 9, 12, 18, 24
-from unnest(array[3, 6, 9, 12, 18, 24]) w;
-select ghph.build_labels('2024-11-01', 12);          -- label window(s) the team picks
+select ghph.build_features('2024-11-01', 12);        -- Nov 2023-Oct 2024 predictors
+select ghph.build_labels('2024-11-01', 8);           -- Nov 2024-June 2025; LEGACY labels only
 ```
+
+The current plan covers 20 months: 12 feature months and 8 outcome months.
+The functions above are legacy builders and must not be used for the new target.
+Use migration 005's functions instead:
+
+```sql
+select ghph.build_study_features('2024-11-01');
+select ghph.build_maintenance_outcomes('2024-11-01', 8);
+select * from ghph.v_maintenance_training;
+```
+
+Both builders accept an optional final `bigint[]` of repository IDs, limiting
+changes to that batch. Missing endpoint coverage produces unavailable features
+or NULL labels, never healthy/zero-risk defaults. `study_features` stores named
+numerical metrics and sample sizes; `maintenance_outcomes` stores issue/PR
+eligible and neglected counts, the rate, horizon, and `maintenance-neglect-v1`
+target definition. The existing `repo_features`, `repo_labels`, and prediction
+relationships retain their legacy meanings.
+
+`v_maintenance_training` exposes numerical predictors followed by separately
+named outcome fields. Exclude **all outcome counts/rates/labels**, repository
+identifiers, and definition/method strings from model inputs. Split by repo.
+Current stars/forks are intentionally absent from the new predictors.
 
 `t0` must be the first day of a month. Repos whose window is not fully covered by pulled data, or that are younger than the window, are skipped rather than given partial numbers.
 
@@ -53,6 +80,38 @@ Automatic in the database:
 2. **Merges:** `is_merge` is true when `parent_count > 1`; merges are excluded from contributor counts.
 3. **Identities:** when two author rows are the same person, set `canonical_author_id` on one; every rollup counts them as one.
 4. **First response:** filled from the first comment or review by a different, non bot person.
+
+The new study functions use `authors.is_human` as well as `is_bot` and canonical
+identities. The loader sets `is_human` only for an API-identified User account.
+Unlinked commits retain hashed email/unknown identities but do not become
+verified human contributions automatically. No names/emails are guessed to be
+duplicate people.
+
+## Cached collection and loading
+
+`test/github_pipeline.py` connects using `GHPH_DATABASE_URL` and requires TLS
+on the client-to-pooler connection. `--migrate` uses `GHPH_ADMIN_DATABASE_URL`
+only to apply missing migrations 005-006; data loading never falls back to admin.
+Run a pilot as described in [test/README.md](../test/README.md).
+
+The pipeline reuses screening commits and outcome requests, backfills feature
+issues and old open backlog, fetches repository-wide comments, and batches PR
+review connections through GraphQL with per-PR pagination. It saves each
+successful request before loading, uses per-repo transactions and repeatable
+upserts, and marks `ingest_queue` done only after loading every required endpoint.
+Advisory locks and queue ownership prevent two workers claiming the same repo.
+
+Coverage endpoint names are `commits_features` (feature year only), `issues`,
+`comments`, and `reviews` (the study interval including backlog context).
+Raw metadata bodies, messages, and diffs are never inserted into Postgres.
+The loader stops at a conservative 450 MiB database-size safety threshold.
+Use `--load-only` to reload saved datasets without GitHub API calls.
+
+For monthly charts use `ghph.study_monthly(repo_id, '2024-11-01', 8)`.
+Uncollected post-cutoff commit months are **NULL**, not zero. The initial
+collector does not fetch optional post-cutoff commits, releases, timeline events,
+or historical approval-state reconstruction. Its historical item status uses
+the latest closure timestamp and is explicitly approximate.
 
 ## Rollups (rebuilt by `refresh_rollups()`)
 
@@ -85,6 +144,13 @@ Rates (`issue_close_rate`, `pr_merge_rate`) are the share of items opened in the
 | v_features_labels (view) | repo, t0, both windows | features next to labels, for analysis before any model exists |
 
 ### Stagnation labels
+
+These are the **legacy implemented definitions**, not the unanswered-request
+outcome. `repo_labels` stores legacy observed outcomes; `predictions` stores
+legacy model estimates. Migration 005 stores the new target separately in
+`maintenance_outcomes`. Do not mark repository metadata as a known future class
+or treat a screening eligibility result as a label. A future model integration
+must identify which target its predictions represent.
 
 Thresholds are stated per 12 months and scale with the label window (a 6 month window uses half).
 
@@ -161,5 +227,5 @@ Copy `.env.example` to `.env` and fill it in. `.env` is gitignored.
 ## Rules
 
 1. Save raw GitHub API responses to disk first, then load from those files. Never refetch to fix a load bug.
-2. Pull from 24 months before t0 up to the pull date, with `per_page=100` (see [docs/data_collection.md](../docs/data_collection.md)).
+2. For the primary experiment, collect `[2023-11-01, 2025-07-01)` plus older backlog context, with `per_page=100`. Keep the actual pull date separate from study bounds (see [docs/data_collection.md](../docs/data_collection.md)).
 3. Schema changes go in a new numbered file in `db/migrations/`.

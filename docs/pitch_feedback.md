@@ -2,6 +2,8 @@
 
 Notes taken during the professor's feedback after the midpoint pitch, grouped by topic, with what we changed.
 
+This is a historical pitch record. The current [metrics plan](metrics_plan.md) uses 12 feature months plus 8 outcome months; its proposed neglect label and new metrics are not all implemented by the SQL described below.
+
 ## 1. Use monthly granularity
 
 > Cut by month: over 12 months, how much of a bus factor problem was there each month. Show heatmaps: is commit traffic gradual, or 100 at once and then nothing?

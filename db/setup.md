@@ -32,8 +32,10 @@ Run the complete contents of each file, once, in this order:
 2. `migrations/002_pitch_feedback.sql`
 3. `migrations/003_audit_fixes.sql`
 4. `migrations/004_collection_integrity.sql`
+5. `migrations/005_maintenance_study.sql`
+6. `migrations/006_verified_canonical_humans.sql`
 
-For each of 001-003, wrap the whole file in `begin;` and `commit;` before running it, so a failed statement rolls back that file. Migration 004 already includes its transaction.
+For each of 001-003, wrap the whole file in `begin;` and `commit;` before running it, so a failed statement rolls back that file. Migrations 004-006 already include their transactions.
 
 These are ordered migrations, not repeatable seed scripts. Do not rerun them blindly or drop an existing schema. If some objects already exist, identify the applied migrations first. If existing rows violate migration 004, it fails and rolls back; fix the source/load problem rather than deleting records to make it pass.
 
@@ -76,7 +78,10 @@ Do not write generated columns: `commits.is_merge`, `pr_reviews.is_pr`, or gener
 
 For every endpoint, populate `ingest_log.coverage_from` (inclusive), `coverage_until` (exclusive), and `pagination_complete` only when the claimed interval is actually covered. `pagination_complete = true` requires status `ok`; reviews also require completing all nested pages. NULL coverage means unknown, not complete. For issue/backlog coverage, the required pull includes older open items as described in the collection plan.
 
-The schema records this completion claim; existing feature/label builders do not yet gate on these new fields. Validate endpoint completeness before invoking builders. New metrics and the proposed maintenance-neglect label still need their own SQL implementation; setup does not silently replace the older labels.
+The legacy feature/label builders do not gate on these fields. Migration 005
+adds separate `study_features`, `maintenance_outcomes`, builders that enforce
+endpoint coverage, and `v_maintenance_training`; it does not change the older
+labels. Use `test/github_pipeline.py` for cached collection and loading.
 
 ## Access after setup
 

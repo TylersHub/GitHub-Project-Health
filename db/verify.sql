@@ -20,4 +20,11 @@ select to_regclass('ghph.issue_comments') is not null as comments_exist,
        has_sequence_privilege('ghph_loader', 'ghph.authors_author_id_seq', 'USAGE')
            as loader_can_generate_author_ids,
        has_table_privilege('ghph_tableau', 'ghph.repos', 'SELECT') as reader_can_read,
-       not has_table_privilege('ghph_tableau', 'ghph.repos', 'INSERT') as reader_cannot_insert;
+       not has_table_privilege('ghph_tableau', 'ghph.repos', 'INSERT') as reader_cannot_insert,
+       to_regclass('ghph.study_features') is not null as study_features_exist,
+       to_regclass('ghph.maintenance_outcomes') is not null as neglect_outcomes_exist,
+       to_regclass('ghph.v_maintenance_training') is not null as training_view_exists,
+       exists (
+           select 1 from information_schema.columns
+           where table_schema='ghph' and table_name='authors' and column_name='is_human'
+       ) as human_identity_status_exists;
