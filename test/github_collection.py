@@ -39,12 +39,23 @@ def read_json(path):
     return json.loads(Path(path).read_text(encoding="utf-8"))
 
 
+def replace_file(source, destination):
+    for attempt in range(8):
+        try:
+            Path(source).replace(destination)
+            return
+        except PermissionError:
+            if attempt == 7:
+                raise
+            time.sleep(min(0.1 * 2 ** attempt, 2))
+
+
 def write_json(path, value):
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     temporary = path.with_suffix(path.suffix + ".tmp")
     temporary.write_text(json.dumps(value, separators=(",", ":")), encoding="utf-8")
-    temporary.replace(path)
+    replace_file(temporary, path)
 
 
 def chunks(values, size):
@@ -93,7 +104,8 @@ class CachedGitHub:
         self.calls = 0
         self.cache_hits = 0
         self.graphql_points = 0
-        self.wait_until = {"core": 0, "graphql": 0}
+        self.wait_until = {"core": 0, "graphql": 0, "search": 0}
+        self.requests_by_resource = {"core": 0, "graphql": 0, "search": 0}
 
     def request(self, method, url, *, params=None, body=None):
         if not url.startswith(BASE_URL + "/"):
@@ -102,10 +114,14 @@ class CachedGitHub:
             [method, url, params, body], sort_keys=True,
         ).encode()).hexdigest()
         path = self.cache_dir / f"{key}.json"
-        if path.exists():
+        cacheable = url != BASE_URL + "/rate_limit"
+        if cacheable and path.exists():
             self.cache_hits += 1
             return read_json(path)
-        resource = "graphql" if body else "core"
+        resource = (
+            "graphql" if body else "search"
+            if url.startswith(BASE_URL + "/search/") else "core"
+        )
         for attempt in range(6):
             delay = self.wait_until[resource] - time.time()
             if delay > 0:
@@ -116,6 +132,7 @@ class CachedGitHub:
                     method, url, params=params, json=body, timeout=(15, 90),
                 )
                 self.calls += 1
+                self.requests_by_resource[resource] += 1
             except (requests.Timeout, requests.ConnectionError):
                 if attempt == 5:
                     raise RuntimeError("GitHub transport retries exhausted") from None
@@ -165,7 +182,8 @@ class CachedGitHub:
                 "next": response.links.get("next", {}).get("url"),
                 "fetched_at": datetime.now(UTC).isoformat(),
             }
-            write_json(path, result)
+            if cacheable:
+                write_json(path, result)
             return result
         raise RuntimeError("GitHub request retries exhausted")
 

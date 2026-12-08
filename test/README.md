@@ -201,3 +201,62 @@ cached for resumption. Errors remain unknown, never zero activity. Archive statu
 is reported separately at the original screening snapshot, not inferred for
 the historical outcome period. History that was subsequently rewritten or
 deleted cannot be recovered by this collector.
+
+## Outcome-selected enrichment sample
+
+```powershell
+python .\test\github_enrichment.py --exclude-screening-dir .\data\raw\screening\ORIGINAL_RUN --output .\data\raw\screening\enrichment_70 --target 50
+```
+
+This searches for **new** repositories meeting the existing eligibility rules
+and **at least 70%** neglected requests. It excludes original repository IDs and
+names, uses the original study dates, and retains the five-request minimum.
+Searches prioritize repos last pushed near the outcome period, then search
+older and newer pushes; oversized search shards are split to avoid GitHub's
+1,000-result cap. Metadata exclusions still require manual review.
+
+Closed/merged-at-day-90 counts provide a cheap upper bound: impossible positives
+are rejected without downloading their full feature histories or interactions.
+Possible positives get the existing feature-activity check and paginated
+conversation comments plus GraphQL reviews. Bot/self/late responses do not
+count. Missing pages remain errors; every accepted repo has request-level
+evidence in `neglect_evidence.json`. Historical reopening is still approximate.
+
+Run the identical command to resume cached requests and completed candidates.
+The default `--transport auto` alternates REST and GraphQL eligibility checks
+while both budgets are available, and selects the available budget when one is
+waiting for reset. `--transport graphql` explicitly uses GraphQL for repository
+metadata, separate issue/PR searches, default-branch feature commits, conversation
+comments, and reviews. Repository discovery uses the separate REST search budget.
+GraphQL searches paginate and split date ranges above 1,000 matches; missing nodes,
+nonadvancing cursors, and count mismatches are errors, never zero activity.
+Transport does not change the eligibility or outcome definitions. Reports expose
+per-resource request counts separately from GraphQL points, and prior invocations
+remain in the progress history. Cached rate-limit snapshots are never reused.
+Before full screening, a single GraphQL query checks historical cohort issue/PR
+counts for up to **10 repos** (`--prefilter-batch-size 10`, or `0` to disable).
+These totals include all opener types: fewer than five total requests proves
+that five human requests are impossible. Five or more is **not** a pass; every
+survivor still receives full metadata, identity, feature and neglect checks.
+Missing/partial batch data falls back to full screening, never zero requests.
+If GraphQL is waiting for reset, this optimization is bypassed so REST can
+continue. Prefilter-only rejections explicitly retain unknown human counts and
+incomplete cohort coverage; `demand_prefilter_rejections` tracks them separately.
+Accepted automated positives are independently recounted from saved commit,
+request, comment and review evidence before inclusion and again on resumption.
+Optional `manual_review.json` uses a `reviews` object keyed by lowercase
+`owner/repo`, with `decision` (`approved` or `excluded`) and `reason`. Excluded
+educational candidates are removed and replenished; the report separately
+records `manually_reviewed_eligible_count`. New candidates remain pending manual
+type review, so automated completion alone is not final sample acceptance.
+
+`report.json` records all decisions and progress; `eligible_repos.json` and
+`eligible_repos.txt` contain verified positives only. Reaching 50 is not
+guaranteed if the eligible search universe has too few; no rule is relaxed to
+fill the list. This does **not** upload to Supabase or overwrite the original
+80% target. Full feature collection is separate from verifying this outcome.
+
+**This is outcome-selected enrichment, not a representative sample.** Use one
+consistent target definition across the eventual model dataset. Retain an
+independently sampled evaluation set; do not infer population neglect prevalence
+or report unbiased performance from a deliberately enriched holdout.

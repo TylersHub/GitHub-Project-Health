@@ -5,7 +5,7 @@ import unittest
 from unittest.mock import Mock, patch
 
 from github_collection import (
-    CachedGitHub, collect_repository, compact_commit, write_json,
+    CachedGitHub, collect_repository, compact_commit, replace_file, write_json,
 )
 from supabase_loader import author_record
 
@@ -24,6 +24,19 @@ def issue(number, created, pr=False):
 
 
 class CollectionTests(unittest.TestCase):
+    @patch("github_collection.time.sleep")
+    @patch("github_collection.Path.replace")
+    def test_atomic_replace_retries_transient_windows_file_locks(self, replace, sleep):
+        replace.side_effect = [PermissionError("locked"), None]
+        replace_file(Path("source.tmp"), Path("destination.json"))
+        self.assertEqual(replace.call_count, 2)
+        sleep.assert_called_once()
+        replace.reset_mock()
+        replace.side_effect = PermissionError("locked")
+        with self.assertRaises(PermissionError):
+            replace_file(Path("source.tmp"), Path("destination.json"))
+        self.assertEqual(replace.call_count, 8)
+
     def test_graphql_paginates_each_nested_review_connection(self):
         client = CachedGitHub("fake-token", "unused")
         items = [issue(1, "2024-01-01Z", True), issue(2, "2024-01-01Z", True)]
@@ -70,6 +83,25 @@ class CollectionTests(unittest.TestCase):
             session.request.assert_called_once()
             self.assertEqual(client.cache_hits, 1)
             self.assertNotIn("private-test-token", next(Path(directory).glob("*.json")).read_text())
+
+    def test_search_budget_is_separate_and_live_rate_limits_are_not_cached(self):
+        with tempfile.TemporaryDirectory() as directory:
+            response = Mock(status_code=200, headers={
+                "X-RateLimit-Remaining": "0", "X-RateLimit-Reset": "123",
+            }, links={})
+            response.json.return_value = {"items": []}
+            session = Mock()
+            session.request.return_value = response
+            client = CachedGitHub("fake-token", directory, session)
+            client.request("GET", "https://api.github.com/search/repositories", params={"q": "q"})
+            self.assertEqual(client.wait_until["core"], 0)
+            self.assertEqual(client.wait_until["search"], 124)
+            client.request("GET", "https://api.github.com/rate_limit")
+            client.wait_until["core"] = 0
+            client.request("GET", "https://api.github.com/rate_limit")
+            self.assertEqual(session.request.call_count, 3)
+            self.assertEqual(client.requests_by_resource["search"], 1)
+            self.assertEqual(client.requests_by_resource["core"], 2)
 
     def test_collection_reuses_screening_and_filters_out_of_window_events(self):
         with tempfile.TemporaryDirectory() as directory:
