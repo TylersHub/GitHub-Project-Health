@@ -176,6 +176,40 @@ IDs/names, version strings, **all outcome eligible/neglected counts and rates**,
 `maintenance_neglected`, and sensitivity labels from predictors. Keep labels
 separate, split by repo, and inspect class counts before claiming model quality.
 
+## Clean the current analyst dataset
+
+`github_cleaning.py` implements the validation/join stage described in the
+analyst handoff against current Supabase records, rather than the handoff's
+older 200-repository CSV snapshot. Bot/unknown-identity filtering, explicit
+canonical identity handling, merge exclusion, and pre-cutoff event filtering
+already happen in the loader and SQL migrations 005-006.
+
+```powershell
+python .\test\github_cleaning.py `
+    --screening-dir .\data\raw\screening\20261206T000613958311Z `
+    --screening-dir .\data\raw\screening\enrichment_70 `
+    --threshold-percent 70 `
+    --output .\analyst_cleaned_250
+python -m unittest discover -s .\test -p "test_github_cleaning.py"
+```
+
+The database transaction is read-only. Invalid IDs, duplicates, incomplete
+coverage, unexpected feature keys, nonfinite/nonnumeric values, inconsistent
+counts/rates, or incorrect labels stop the export instead of silently dropping
+rows. Valid unavailable features remain blank; zeros and legitimate negative
+backlog growth remain unchanged. No global imputation, scaling, outlier removal,
+identity guessing, database label changes, or model fitting occurs.
+
+Outputs are `ghph_cleaned.csv` (one repo per row), `features.csv`, `labels.csv`,
+`ghph_outcome_audit.csv`, and `cleaning_manifest.json`. Only the manifest's
+41 `predictor_columns` are model inputs, not IDs, names, dates, outcome evidence,
+or sample provenance. `--threshold-percent 70` recalculates CSV labels at **70%**
+without modifying stored **80%** labels. Omitting the option exports the stored
+80% definition. The manifest identifies the export threshold and the audit
+retains both thresholds for comparison. Outcome-selected enrichment membership
+is also in the audit: the combined sample is not an unbiased evaluation set.
+Fit any needed imputers/scalers on training repositories only after splitting.
+
 ## Descriptive outcome-period activity
 
 ```powershell
