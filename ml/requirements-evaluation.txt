@@ -1,0 +1,8 @@
+joblib==1.5.2
+numpy==2.2.6
+pandas==2.3.3
+scikit-learn==1.7.2
+# The training pin's SciPy 1.15.3 wheels fail to load on recent Apple Silicon macOS.
+scipy==1.17.1
+threadpoolctl==3.6.0
+matplotlib==3.10.6
