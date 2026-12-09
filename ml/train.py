@@ -89,8 +89,10 @@ def load_export(data_dir):
     require(not np.isinf(features.to_numpy()).any(), "Predictors must be finite or blank")
     fractions = [name for name in features if name.endswith(("_fraction", "_share"))]
     fractions.append("contributor_retention_90d")
-    rates = features[fractions].stack()
-    require(rates.between(0, 1).all(), "Predictor shares and fractions must be between zero and one")
+    # Blank rates are allowed. pandas 3 keeps blanks when stacking, so check cells directly.
+    rates = features[fractions]
+    require((rates.isna() | (rates.ge(0) & rates.le(1))).all().all(),
+            "Predictor shares and fractions must be between zero and one")
     require(features.equals(combined[features.columns].astype(float)), "Feature CSV values disagree")
     require(features.isna().sum(axis=1).eq(audit["missing_feature_count"]).all(),
             "Feature blanks disagree with the outcome audit")
