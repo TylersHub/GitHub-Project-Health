@@ -93,13 +93,16 @@ def compact_issue(item):
 
 
 class CachedGitHub:
-    def __init__(self, token, cache_dir, session=None):
+    def __init__(self, token, cache_dir, session=None, *, max_rate_limit_wait=None):
         self.session = session or requests.Session()
-        self.session.headers.update({
-            "Authorization": f"Bearer {token}",
+        headers = {
             "Accept": "application/vnd.github+json",
             "X-GitHub-Api-Version": "2022-11-28",
-        })
+        }
+        if token:
+            headers["Authorization"] = f"Bearer {token}"
+        self.session.headers.update(headers)
+        self.max_rate_limit_wait = max_rate_limit_wait
         self.cache_dir = Path(cache_dir)
         self.calls = 0
         self.cache_hits = 0
@@ -124,6 +127,8 @@ class CachedGitHub:
         )
         for attempt in range(6):
             delay = self.wait_until[resource] - time.time()
+            if self.max_rate_limit_wait is not None and delay > self.max_rate_limit_wait:
+                raise RuntimeError("GitHub rate limit reached. Set GITHUB_TOKEN or retry after the limit resets.")
             if delay > 0:
                 print(f"Waiting {int(delay) + 1}s for {resource} rate-limit reset.", flush=True)
                 time.sleep(delay + 1)
@@ -250,13 +255,15 @@ def collection_specification(report, name):
     }
 
 
-def collect_repository(client, screening_dir, report, selected):
+def collect_repository(client, screening_dir, report, selected, *, feature_only=False):
     name = selected["repository"]
     folder = Path(screening_dir) / name.replace("/", "__")
     destination = Path(screening_dir) / "collection" / name.replace("/", "__")
     start = parse_date(report["feature_start"])
     cutoff = parse_date(report["cutoff"])
     end = parse_date(report["outcome_end"])
+    if feature_only and end != cutoff:
+        raise ValueError("Feature-only collection must stop at the cutoff")
     specification = collection_specification(report, name)
     bundle_path = destination / "dataset.json"
     previous_bundle = None
@@ -283,7 +290,7 @@ def collect_repository(client, screening_dir, report, selected):
             at = parse_date(commit["commit"]["author"]["date"])
             if start <= at < cutoff:
                 commits[commit["sha"]] = compact_commit(commit)
-    if not commits:
+    if not commits and not feature_only:
         raise ValueError("Eligible repository has no cached feature commits")
     issues = {}
     for path in sorted(folder.glob("issues_*.json")):
@@ -313,7 +320,7 @@ def collect_repository(client, screening_dir, report, selected):
     absorb(client.rest_pages(base + "/issues", {
         "state": "open", "sort": "created", "direction": "asc", "per_page": 100,
     }), stop_at_cutoff=True)
-    if not selected.get("request_cohort_complete"):
+    if not feature_only and not selected.get("request_cohort_complete"):
         raise ValueError("Cannot reuse outcome requests without screening completion evidence")
 
     # Older closed PRs can still have in-window reviews; do not drop them here.

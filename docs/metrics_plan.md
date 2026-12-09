@@ -11,7 +11,7 @@ tables for the required inputs, and migration 005 implements the core study
 calculations. Complete collection and enough labeled examples must be verified
 before claiming that a predictive model is reliable.
 
-This document is a proposed measurement guide, not a database migration. The existing SQL labels and pitch-feedback notes still describe the earlier commit/release-based definition. Do not silently interpret the existing `stagnant` column as the new outcome proposed below.
+Migration 005 stores the study's 80% outcome in `maintenance_outcomes`. The checked-in ML export uses a versioned 70% threshold and preserves the stored 80% label in its audit. The older `stagnant` label still measures the commit/release-based outcome described in the pitch notes. See [the ML guide](../ml/README.md) for the current modeling workflow.
 
 ## Measurement rules
 

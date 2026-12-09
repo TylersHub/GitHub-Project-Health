@@ -3,3 +3,5 @@ data/raw/
 __pycache__/
 .ipynb_checkpoints/
 db/node_modules/
+/ml/.venv/
+/ml/outputs/
