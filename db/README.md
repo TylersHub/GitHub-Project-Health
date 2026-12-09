@@ -4,7 +4,7 @@ Hosted Postgres on Supabase (free plan, us-east-1), project `github-project-heal
 All objects live in schema `ghph`, which is not exposed through the Supabase REST API.
 
 For a new project or missing tables, follow [setup.md](setup.md), then run [verify.sql](verify.sql).
-Migrations run in order: `001_init`, `002_pitch_feedback`, `003_audit_fixes`, `004_collection_integrity`, `005_maintenance_study`, `006_verified_canonical_humans`.
+Migrations run in order: `001_init`, `002_pitch_feedback`, `003_audit_fixes`, `004_collection_integrity`, `005_maintenance_study`, `006_verified_canonical_humans`, `007_model_results`.
 The original deployment was documented through 003; inspect your target project rather than assuming any migration is already applied.
 Migration 004 enforces parent issue/PR relationships and records collection coverage. Its presence in this repository does not mean it has been applied to Supabase.
 Migration 005 adds positively identified human accounts, coverage-gated study
