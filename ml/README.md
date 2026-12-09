@@ -19,8 +19,7 @@ The dummy classifier gives a prevalence-based reference score. **Model A** uses 
 Open PowerShell in the `GitHub-Project-Health` folder. You should see both `ml/` and `analyst_cleaned_250/` there. Run these commands once:
 
 ```powershell
-py -3.11 --version
-py -3.11 -m venv .\ml\.venv
+py -m venv .\ml\.venv
 .\ml\.venv\Scripts\python.exe -m pip install -r .\ml\requirements.txt
 ```
 
@@ -44,13 +43,13 @@ To run the six offline tests:
 
 Training prints the full path to a new folder under `ml/outputs/`. Open that folder in File Explorer. These files are generated on your machine and excluded from Git.
 
-| If you want to… | Open |
-|---|---|
-| Compare accuracy, precision, recall, and other metrics | `results.csv` |
-| See each repository's score | `predictions.csv`. Filter `model_id` for `model_a` or `model_b`. Match `repo_id` to `analyst_cleaned_250/ghph_cleaned.csv` for names. |
-| Check which rows were held out | `splits.csv` |
-| Review feature lists, package versions, and training settings | `run_manifest.json` |
-| Score additional repositories | Use the three `.joblib` files through the command below. |
+| If you want to…                                               | Open                                                                                                                                  |
+| ------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| Compare accuracy, precision, recall, and other metrics        | `results.csv`                                                                                                                         |
+| See each repository's score                                   | `predictions.csv`. Filter `model_id` for `model_a` or `model_b`. Match `repo_id` to `analyst_cleaned_250/ghph_cleaned.csv` for names. |
+| Check which rows were held out                                | `splits.csv`                                                                                                                          |
+| Review feature lists, package versions, and training settings | `run_manifest.json`                                                                                                                   |
+| Score additional repositories                                 | Use the three `.joblib` files through the command below.                                                                              |
 
 ## Score new repositories
 
