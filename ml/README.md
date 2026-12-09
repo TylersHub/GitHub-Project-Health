@@ -6,7 +6,9 @@ These models predict the exported `maintenance_neglected` label. A repository is
 
 - **See how the models did.** Open [model results and accuracy](RESULTS.md).
 - **Reproduce the results.** [Install the packages](#install-the-python-packages) once, then [train the models](#train-the-models).
+- **Read the generated files.** Open the [output file guide](OUTPUT_GUIDE.md).
 - **Use a saved model.** [Score a new feature CSV](#score-new-repositories) once Furkan provides one.
+- **Share the run with Tasfia.** Start with the [evaluation handoff](HANDOFF_TASFIA.md).
 
 The dummy classifier gives a prevalence-based reference score. **Model A** uses six activity and health features. **Model B** adds five contributor and reviewer concentration and retention features. Each saved logistic model includes its own imputation and scaling.
 
