@@ -1,0 +1,7 @@
+# Repositories the scheduled health check scores, one owner/repo per line.
+# Add the libraries your team depends on. Lines starting with # are ignored.
+pallets/click
+getpelican/pelican
+ActivityWatch/activitywatch
+nginx-proxy/nginx-proxy
+confident-ai/deepeval

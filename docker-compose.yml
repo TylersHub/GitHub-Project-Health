@@ -12,6 +12,7 @@ services:
         required: false
     volumes:
       - ./ml/outputs:/app/ml/outputs
+      - ./pipeline/runs:/app/pipeline/runs
 
   warehouse:
     image: postgres:16

@@ -1,0 +1,82 @@
+"""Offline tests for the pipeline runner. No network, database or GitHub token."""
+
+import argparse
+import json
+import tempfile
+import os
+import unittest
+from unittest import mock
+from pathlib import Path
+
+from pipeline import run
+
+
+class ParseStagesTest(unittest.TestCase):
+    def test_orders_stages_by_pipeline_order(self):
+        self.assertEqual(run.parse_stages("abtest, train"), ["train", "abtest"])
+
+    def test_all_skips_screening(self):
+        stages = run.parse_stages("all")
+        self.assertNotIn("screen", stages)
+        self.assertEqual(stages[:2], ["tests", "collect"])
+
+    def test_rejects_unknown_and_repeated(self):
+        with self.assertRaises(argparse.ArgumentTypeError):
+            run.parse_stages("train,deploy")
+        with self.assertRaises(argparse.ArgumentTypeError):
+            run.parse_stages("train,train")
+
+
+class WatchlistTest(unittest.TestCase):
+    def test_ignores_comments_and_blank_lines(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "w.txt"
+            path.write_text("# header\n\npallets/click  # inline\npsf/requests\n", encoding="utf-8")
+            self.assertEqual(run.read_watchlist(path), ["pallets/click", "psf/requests"])
+
+    def test_empty_watchlist_fails(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "w.txt"
+            path.write_text("# nothing\n", encoding="utf-8")
+            with self.assertRaises(run.StageError):
+                run.read_watchlist(path)
+
+
+class SummarizeHealthTest(unittest.TestCase):
+    def test_reads_scores_when_model_ran(self):
+        report = {"repository": "o/r", "status": "measured",
+                  "health": {"status": "below_neglect_threshold", "label": "Below"},
+                  "model": {"status": "exploratory",
+                            "scores": {"model_a": {"score": 0.2, "flagged": False},
+                                       "model_b": {"score": 0.6, "flagged": True}}}}
+        row = run.summarize_health(report)
+        self.assertEqual(row["model_a_score"], 0.2)
+        self.assertTrue(row["model_b_flagged"])
+
+    def test_blank_scores_when_model_unavailable(self):
+        row = run.summarize_health({"repository": "o/r", "health": {}, "model": {"status": "outside_model_scope"}})
+        self.assertIsNone(row["model_a_score"])
+        self.assertEqual(row["model_status"], "outside_model_scope")
+
+
+@mock.patch.dict(os.environ, {"GITHUB_STEP_SUMMARY": ""})
+class DryRunTest(unittest.TestCase):
+    def test_dry_run_writes_manifest_without_running(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            code = run.main(["--stages", "train,abtest,health", "--runs-dir", tmp, "--dry-run"])
+            self.assertEqual(code, 0)
+            manifest = json.loads(next(Path(tmp).glob("*/manifest.json")).read_text(encoding="utf-8"))
+            self.assertEqual(manifest["status"], "ok")
+            self.assertEqual([s["stage"] for s in manifest["stages"]], ["train", "abtest", "health"])
+
+    def test_stage_needing_screening_dir_fails_cleanly(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            code = run.main(["--stages", "clean,train", "--runs-dir", tmp, "--dry-run"])
+            self.assertEqual(code, 1)
+            manifest = json.loads(next(Path(tmp).glob("*/manifest.json")).read_text(encoding="utf-8"))
+            self.assertEqual(manifest["failed_stage"], "clean")
+            self.assertEqual(len(manifest["stages"]), 1)
+
+
+if __name__ == "__main__":
+    unittest.main()
