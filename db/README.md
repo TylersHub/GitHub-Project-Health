@@ -15,30 +15,7 @@ otherwise unknown/email identity; it does not guess identity matches.
 
 ## Workflow
 
-```
-loader (each teammate)            database                               analysis
----------------------             --------                               --------
-claim repo from ingest_queue  ->  raw tables
-save raw JSON to disk         ->  repos, authors, commits, issues,
-load from disk                ->  issue_comments, pr_reviews, releases
-                                  select ghph.refresh_rollups();      ->  mv_repo_month (charts)
-                                  select ghph.build_features(t0, n);  ->  repo_features
-                                  select ghph.build_labels(t0, n);    ->  repo_labels
-                                                                       ->  models write predictions
-                                                                       ->  Tableau reads v_dashboard
-```
-
-Features and labels are computed **in the database**, from one definition, so every notebook and model sees the same numbers. Do not recompute them in Python.
-
-```sql
-select ghph.refresh_rollups();                       -- after every load batch
-select ghph.build_features('2024-11-01', 12);        -- Nov 2023-Oct 2024 predictors
-select ghph.build_labels('2024-11-01', 8);           -- Nov 2024-June 2025; LEGACY labels only
-```
-
-The current plan covers 20 months: 12 feature months and 8 outcome months.
-The functions above are legacy builders and must not be used for the new target.
-Use migration 005's functions instead:
+The collection pipeline claims a repository from `ingest_queue`, saves raw JSON to disk, and loads the required endpoints into Postgres. Migration 005 computes the study features and outcomes from those records. The study uses 12 feature months and 8 outcome months.
 
 ```sql
 select ghph.build_study_features('2024-11-01');
@@ -53,6 +30,8 @@ numerical metrics and sample sizes; `maintenance_outcomes` stores issue/PR
 eligible and neglected counts, the rate, horizon, and `maintenance-neglect-v1`
 target definition. The existing `repo_features`, `repo_labels`, and prediction
 relationships retain their legacy meanings.
+
+The checked-in analyst export uses a versioned 70% threshold and preserves the stored 80% label in its audit. The ML trainer reads those local CSVs, and the saved models write prediction CSVs. See [the ML guide](../ml/README.md) for the offline workflow.
 
 `v_maintenance_training` exposes numerical predictors followed by separately
 named outcome fields. Exclude **all outcome counts/rates/labels**, repository

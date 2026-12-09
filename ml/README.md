@@ -52,7 +52,7 @@ Training prints the full path to a new folder under `ml/outputs/`. Open that fol
 
 ## Score new repositories
 
-Ask Furkan for a `new_features.csv` with one row per new `repo_id` and the same pre-cutoff feature definitions and window as the training export. The `models` section of `run_manifest.json` lists the required columns. A checked-in example of the column layout is `analyst_cleaned_250/features.csv`.
+Ask Furkan for a `new_features.csv` with one row per new `repo_id` and the same pre-cutoff feature definitions, cutoff, and window as the training export. The `models` section of `run_manifest.json` lists the required columns. A checked-in example of the column layout is `analyst_cleaned_250/features.csv`. If the input includes cutoff, window, or target-version columns, the scorer checks them against the saved run. For a feature-only CSV, confirm those settings with Furkan before scoring.
 
 Put `new_features.csv` in the repository root. In PowerShell, replace `YOUR_RUN_ID` with the folder name printed by training, then run:
 

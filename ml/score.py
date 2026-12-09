@@ -18,6 +18,11 @@ def score_repositories(run_dir, feature_file):
     require(not features.empty, "The input CSV must contain at least one repository")
     require(features.index.intersection(development_ids).empty,
             "Input includes development repositories. Use the run's predictions.csv for those IDs.")
+    study = {key: manifest[key] for key in STUDY}
+    study["target_definition"] = manifest["target_definition"]
+    for field, expected in study.items():
+        if field in features:
+            require(features[field].eq(expected).all(), f"{field} must match the saved run ({expected})")
 
     required = list(dict.fromkeys(
         column for model in manifest["models"].values() for column in model["features"]
@@ -27,7 +32,6 @@ def score_repositories(run_dir, feature_file):
     features = features[required].apply(pd.to_numeric).astype(float)
     require(not np.isinf(features.to_numpy()).any(), "Predictors must be finite or blank")
 
-    study = {key: manifest[key] for key in STUDY}
     threshold = manifest["decision_threshold"]
     batches = []
     for model_id, settings in manifest["models"].items():
@@ -35,7 +39,7 @@ def score_repositories(run_dir, feature_file):
         scores = positive_scores(model, features)
         batches.append(pd.DataFrame({
             "repo_id": features.index, **study,
-            "target_definition": manifest["target_definition"], "run_id": manifest["run_id"],
+            "run_id": manifest["run_id"],
             "model_id": model_id, "prediction_type": "new_repos", "score_class_1": scores,
             "decision_threshold": threshold, "predicted_class": (scores >= threshold).astype(int),
         }))

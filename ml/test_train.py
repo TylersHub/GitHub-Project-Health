@@ -130,7 +130,11 @@ class TrainingTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "Missing feature columns: bf80"):
                 score.score_repositories(result, feature_file)
 
-            new_input.to_csv(feature_file)
+            new_input.assign(t0="2025-11-01").to_csv(feature_file)
+            with self.assertRaisesRegex(ValueError, "t0 must match the saved run"):
+                score.score_repositories(result, feature_file)
+
+            new_input.assign(**train.STUDY, target_definition=train.TARGET_VERSION).to_csv(feature_file)
             new_scores = score.score_repositories(result, feature_file)
             self.assertEqual(set(new_scores["model_id"]), set(train.FEATURES))
             self.assertEqual(set(new_scores["prediction_type"]), {"new_repos"})
