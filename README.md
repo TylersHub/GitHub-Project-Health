@@ -50,6 +50,8 @@ test/
 
 ## Getting started
 
+For local model training and outputs, see [the ML guide](ml/README.md).
+
 1. Get the database passwords and pooler host from Zihad (privately).
 2. Copy `.env.example` to `.env` and fill it in.
 3. Create a fine grained GitHub token with read access to public repositories and put it in `.env`.
