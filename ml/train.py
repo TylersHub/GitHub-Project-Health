@@ -18,7 +18,7 @@ from sklearn.dummy import DummyClassifier
 from sklearn.exceptions import ConvergenceWarning
 from sklearn.impute import SimpleImputer
 from sklearn.linear_model import LogisticRegression
-from sklearn.metrics import confusion_matrix
+from sklearn.metrics import average_precision_score, confusion_matrix, roc_auc_score
 from sklearn.model_selection import StratifiedKFold
 from sklearn.pipeline import Pipeline, make_pipeline
 from sklearn.preprocessing import StandardScaler
@@ -192,11 +192,17 @@ def development_diagnostics(predictions, target):
     diagnostics = {}
     for model_id, rows in predictions.groupby("model_id"):
         observed = target.loc[rows["repo_id"]]
+        scores = rows["score_class_1"]
         tn, fp, fn, tp = confusion_matrix(observed, rows["predicted_class"], labels=[0, 1]).ravel()
         diagnostics[model_id] = {
+            "accuracy": float((tn + tp) / len(rows)),
+            "precision": float(tp / (tp + fp)) if tp + fp else None,
+            "recall": float(tp / (tp + fn)),
+            "average_precision": float(average_precision_score(observed, scores)),
+            "roc_auc": float(roc_auc_score(observed, scores)),
             "true_negative": int(tn), "false_positive": int(fp),
             "false_negative": int(fn), "true_positive": int(tp),
-            "score_min": float(rows["score_class_1"].min()), "score_max": float(rows["score_class_1"].max()),
+            "score_min": float(scores.min()), "score_max": float(scores.max()),
         }
     return diagnostics
 
@@ -250,6 +256,9 @@ def run_training(data_dir, output_dir):
                                        positive_scores(joblib.load(artifact), check_rows))
         assignments.to_csv(run_dir / "splits.csv")
         predictions.to_csv(run_dir / "predictions.csv", index=False)
+        pd.DataFrame.from_dict(manifest["development_diagnostics_at_threshold"], orient="index").to_csv(
+            run_dir / "results.csv", index_label="model_id"
+        )
         (run_dir / "run_manifest.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
         run_dir.rename(destination)
     return destination

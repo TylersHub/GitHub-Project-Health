@@ -43,6 +43,7 @@ docs/
   data_collection.md
   pitch_feedback.md
   metrics_plan.md
+ml/               model training, scoring, tests, and results
 test/
   github_pipeline.py   resumable cached collection, Postgres loading, SQL exports
 .env.example       copy to .env and fill in (never commit .env)
@@ -50,7 +51,7 @@ test/
 
 ## Getting started
 
-For local model training and outputs, see [the ML guide](ml/README.md).
+For the machine learning component, start with the [ML guide](ml/README.md) or open [model results and accuracy](ml/RESULTS.md). Training and scoring use local files.
 
 1. Get the database passwords and pooler host from Zihad (privately).
 2. Copy `.env.example` to `.env` and fill it in.

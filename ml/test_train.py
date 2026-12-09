@@ -10,7 +10,7 @@ import joblib
 import numpy as np
 import pandas as pd
 
-from ml import train
+from ml import score, train
 
 
 class TrainingTests(unittest.TestCase):
@@ -94,6 +94,7 @@ class TrainingTests(unittest.TestCase):
             manifest = json.loads((result / "run_manifest.json").read_text(encoding="utf-8"))
             splits = pd.read_csv(result / "splits.csv", index_col="repo_id")
             predictions = pd.read_csv(result / "predictions.csv")
+            results = pd.read_csv(result / "results.csv", index_col="model_id")
             original_ids = self.cohort.index[self.cohort.eq(train.ORIGINAL)]
 
             self.assertTrue(splits.loc[self.cohort.eq(train.ENRICHMENT), "scoring_fold"].isna().all())
@@ -104,6 +105,9 @@ class TrainingTests(unittest.TestCase):
             self.assertEqual(set(predictions["prediction_type"]), {"development_oof"})
             self.assertEqual(set(predictions["model_id"]), set(train.FEATURES))
             self.assertEqual(manifest["evaluation_status"], "Development only. Independent evaluation pending.")
+            for model_id, accuracy in {"dummy": 0.98, "model_a": 0.915, "model_b": 0.915}.items():
+                self.assertAlmostEqual(results.loc[model_id, "accuracy"], accuracy)
+                self.assertAlmostEqual(manifest["development_diagnostics_at_threshold"][model_id]["accuracy"], accuracy)
 
             for model_id, rows in predictions.groupby("model_id"):
                 self.assertEqual(list(rows["repo_id"]), list(original_ids))
@@ -115,6 +119,24 @@ class TrainingTests(unittest.TestCase):
 
             dummy = predictions.loc[predictions["model_id"].eq("dummy"), "score_class_1"]
             np.testing.assert_allclose(dummy, 53 / 200)
+
+            with self.assertRaisesRegex(ValueError, "includes development repositories"):
+                score.score_repositories(result, train.DATA_DIR / "features.csv")
+
+            new_input = self.features.head(1).copy()
+            new_input.index = pd.Index([self.features.index.max() + 1], name="repo_id")
+            feature_file = Path(temporary) / "new_features.csv"
+            new_input.drop(columns="bf80").to_csv(feature_file)
+            with self.assertRaisesRegex(ValueError, "Missing feature columns: bf80"):
+                score.score_repositories(result, feature_file)
+
+            new_input.to_csv(feature_file)
+            new_scores = score.score_repositories(result, feature_file)
+            self.assertEqual(set(new_scores["model_id"]), set(train.FEATURES))
+            self.assertEqual(set(new_scores["prediction_type"]), {"new_repos"})
+            for row in new_scores.itertuples():
+                refit = joblib.load(result / manifest["models"][row.model_id]["artifact"])
+                self.assertAlmostEqual(row.score_class_1, train.positive_scores(refit, new_input)[0])
 
 
 if __name__ == "__main__":

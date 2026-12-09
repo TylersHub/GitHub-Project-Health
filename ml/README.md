@@ -2,12 +2,13 @@
 
 These models predict the exported `maintenance_neglected` label. A repository is positive when at least 70% of its eligible requests were neglected, with a minimum of five requests. The export uses 12 months of features before November 1, 2024 and an 8-month outcome window.
 
-## What was done
+## Start here
 
-1. Checked that the local feature, label, and audit files agree by repository ID.
-2. Built a dummy classifier, **Model A** using six activity and health features, and **Model B** using the same six plus five concentration and retention features. The logistic models fill missing values with training medians and scale inputs inside each fitted pipeline.
-3. Scored the original 200 repositories in four folds. Each one was scored by a model that had not seen its row. The 50 outcome-selected repositories were used for training only.
-4. Refit on all 250 development rows and saved each model with its preprocessing. Checked the saved models against their pre-save scores.
+- **See how the models did.** Open [model results and accuracy](RESULTS.md).
+- **Reproduce the results.** [Install the packages](#install-the-python-packages) once, then [train the models](#train-the-models).
+- **Use a saved model.** [Score a new feature CSV](#score-new-repositories) once Furkan provides one.
+
+The dummy classifier gives a prevalence-based reference score. **Model A** uses six activity and health features. **Model B** adds five contributor and reviewer concentration and retention features. Each saved logistic model includes its own imputation and scaling.
 
 ## Install the Python packages
 
@@ -35,14 +36,29 @@ To run the six offline tests:
 .\ml\.venv\Scripts\python.exe -m unittest -v ml.test_train
 ```
 
-Training prints the path to a new folder under `ml/outputs/`. See [Model results](RESULTS.md) for the comparison from the first run. Each run folder contains:
+## Find your outputs
 
-- `predictions.csv` has 600 development scores. Join labels or display names on `repo_id`.
-- `splits.csv` records the scoring fold and cohort for each repository.
-- `run_manifest.json` records the settings, feature lists, file fingerprints, and basic development checks.
-- Three `.joblib` files contain the refitted models. Load these artifacts only from a trusted run and use the same package versions for scoring.
+Training prints the full path to a new folder under `ml/outputs/`. Open that folder in File Explorer. These files are generated on your machine and excluded from Git.
 
-The original cohort contains just four positives. The enrichment cohort was selected using the outcome, so treat the scores as development results. The raw scores have no established population-risk interpretation.
+| If you want to… | Open |
+|---|---|
+| Compare accuracy, precision, recall, and other metrics | `results.csv` |
+| See each repository's score | `predictions.csv`. Filter `model_id` for `model_a` or `model_b`. Match `repo_id` to `analyst_cleaned_250/ghph_cleaned.csv` for names. |
+| Check which rows were held out | `splits.csv` |
+| Review feature lists, package versions, and training settings | `run_manifest.json` |
+| Score additional repositories | Use the three `.joblib` files through the command below. |
+
+## Score new repositories
+
+Ask Furkan for a `new_features.csv` with one row per new `repo_id` and the same pre-cutoff feature definitions and window as the training export. The `models` section of `run_manifest.json` lists the required columns. A checked-in example of the column layout is `analyst_cleaned_250/features.csv`.
+
+Put `new_features.csv` in the repository root. In PowerShell, replace `YOUR_RUN_ID` with the folder name printed by training, then run:
+
+```powershell
+.\ml\.venv\Scripts\python.exe -m ml.score --run-dir .\ml\outputs\YOUR_RUN_ID --features .\new_features.csv --output .\ml\outputs\new_predictions.csv
+```
+
+This writes one row per repository per model. `score_class_1` ranks repositories by predicted neglect and `predicted_class` flags scores of at least 0.50. The score has no established interpretation as a probability of real-world neglect. Use a fresh output filename each time. Use saved models only from a trusted run in the same package environment. The scorer rejects IDs already used for development. Look those up in the run's `predictions.csv`.
 
 ## Checklist
 
@@ -50,4 +66,6 @@ The original cohort contains just four positives. The enrichment cohort was sele
 - [x] Train and test the dummy, Model A, and Model B.
 - [x] Export the fold assignments and development scores.
 - [x] Save the fitted pipelines and verify that they reload.
-- [ ] Score a fresh, independently selected cohort when it is available and hand the results to Tasfia for evaluation.
+- [ ] Reproduce the run locally and share `results.csv`, `predictions.csv`, `splits.csv`, and `run_manifest.json` with Tasfia.
+- [ ] Ask Hurera and Furkan for an independently selected, consistently labeled cohort if the team wants an evidence-backed Model A vs. Model B comparison.
+- [ ] Score that cohort with the saved run and give Tasfia the scores for formal evaluation. If a new cohort is unavailable, present the current numbers as prototype results.

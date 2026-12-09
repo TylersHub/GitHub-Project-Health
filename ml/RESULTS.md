@@ -1,9 +1,10 @@
 # Model results
 
-**Development run `372482763623`** used the 70% maintenance-neglect label. Each model scored the same **200 original repositories** in four folds. Four of those repositories were positive. The 50 outcome-selected positives were used for training only.
+**Development run `483a22c11137`** used the 70% maintenance-neglect label. Each model scored the same **200 original repositories** in four folds. Four of those repositories were positive. The 50 outcome-selected positives were used for training only.
 
 | Result | Dummy classifier | Model A | Model B |
 |---|---:|---:|---:|
+| **Accuracy (share of correct classifications)** | **98.0% (196/200)** | **91.5% (183/200)** | **91.5% (183/200)** |
 | Neglected repositories flagged | 0 | 3 | 3 |
 | False alerts | 0 | 16 | 16 |
 | Neglected repositories missed | 4 | 1 | 1 |
@@ -13,8 +14,12 @@
 | Average precision (precision–recall summary) | 0.020 | 0.198 | 0.181 |
 | ROC AUC (ranking score) | 0.500 | 0.940 | 0.943 |
 
-Alert counts, precision, and recall use a model-score threshold of **0.50**. The dummy raised no alerts, so its precision is undefined. Average precision and ROC AUC use the scores across all four folds.
+Accuracy, alert counts, precision, and recall use a model-score threshold of **0.50**. The dummy raised no alerts, so its precision is undefined. Average precision and ROC AUC use the scores across all four folds.
 
-**Takeaway.** Both logistic models found three of the four neglected repositories and raised 16 false alerts. Model A had higher average precision, while Model B had slightly higher ROC AUC. With four positive cases, an independent evaluation is needed to tell whether the extra features in Model B improve prediction.
+## Are the models good enough?
 
-The underlying local files are `ml/outputs/372482763623/predictions.csv` and `ml/outputs/372482763623/run_manifest.json`. See the [setup and training instructions](README.md) to reproduce the run.
+**For a class prototype, yes.** The dummy reached 98% accuracy by predicting that every repository was non-neglected. Both logistic models found three of the four neglected repositories, and only 3 of their 19 alerts were correct.
+
+**For a reliable alert tool or a claim that the extra features improve prediction, the evidence is insufficient.** Model A had higher average precision and Model B had slightly higher ROC AUC. With four positive cases, a single case moves recall by 25 percentage points. Tasfia needs a fresh, independently selected cohort to judge the comparison.
+
+To regenerate the files, follow the [setup and training instructions](README.md). Open `results.csv` for the summary and `predictions.csv` for the repository-level scores in the run folder printed by training.
