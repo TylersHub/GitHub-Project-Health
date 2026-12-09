@@ -1,4 +1,4 @@
-"""GraphQL equivalents of the enrichment screener's REST eligibility inputs."""
+"""GraphQL inputs shared by screening, enrichment, and single-repository checks."""
 
 from datetime import timedelta
 
@@ -37,12 +37,12 @@ query($query: String!, $after: String) {
     nodes {
       __typename
       ... on Issue {
-        id number state createdAt closedAt
+        id number issueState: state createdAt closedAt
         author { ACTOR }
         comments { totalCount }
       }
       ... on PullRequest {
-        id number state createdAt closedAt mergedAt isDraft
+        id number pullRequestState: state createdAt closedAt mergedAt isDraft
         author { ACTOR }
         comments { totalCount }
       }
@@ -62,7 +62,7 @@ query($owner: String!, $name: String!, $branch: String!,
           history(first: 100, since: $since, until: $until, after: $after) {
             nodes {
               oid authoredDate committedDate
-              author { user { databaseId login __typename } }
+              author { email user { databaseId login __typename } }
               parents { totalCount }
             }
             pageInfo { hasNextPage endCursor }
@@ -206,7 +206,7 @@ class GraphQLScreeningClient(CachedGitHub):
             seen = set()
             while True:
                 connection = self.graphql(REQUESTS_QUERY, {"query": query, "after": after})["search"]
-                if connection["issueCount"] > 1000:
+                if connection["issueCount"] >= 1000:
                     seconds = int((last - first).total_seconds())
                     if seconds < 2:
                         raise RuntimeError("GraphQL request search cannot be split below one second")
@@ -214,8 +214,9 @@ class GraphQLScreeningClient(CachedGitHub):
                     interval(first, middle, kind)
                     interval(middle, last, kind)
                     return
+                expected_type = "Issue" if kind == "issue" else "PullRequest"
+                state_field = "issueState" if kind == "issue" else "pullRequestState"
                 for node in connection["nodes"]:
-                    expected_type = "Issue" if kind == "issue" else "PullRequest"
                     if not node or node["__typename"] != expected_type:
                         raise RuntimeError("GraphQL request search returned an unavailable item")
                     at = parse_date(node["createdAt"])
@@ -224,7 +225,7 @@ class GraphQLScreeningClient(CachedGitHub):
                     seen.add(node["id"])
                     item = {
                         "node_id": node["id"], "number": node["number"],
-                        "state": "open" if node["state"] == "OPEN" else "closed",
+                        "state": "open" if node[state_field] == "OPEN" else "closed",
                         "created_at": node["createdAt"], "closed_at": node["closedAt"],
                         "user": rest_actor(node["author"]), "comments": node["comments"]["totalCount"],
                     }
@@ -266,12 +267,13 @@ class GraphQLScreeningClient(CachedGitHub):
             for node in connection["nodes"]:
                 if not node:
                     raise RuntimeError("GraphQL omitted a commit")
-                user = rest_actor((node["author"] or {}).get("user"))
+                author = node["author"] or {}
+                user = rest_actor(author.get("user"))
                 commit = {
                     "sha": node["oid"], "author": user,
                     "parents": [{}] * node["parents"]["totalCount"],
                     "commit": {
-                        "author": {"date": node["authoredDate"]},
+                        "author": {"date": node["authoredDate"], "email": author.get("email") or ""},
                         "committer": {"date": node["committedDate"]},
                     },
                 }

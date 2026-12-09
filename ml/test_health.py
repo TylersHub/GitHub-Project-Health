@@ -101,14 +101,14 @@ class HealthTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             client = health.HealthGitHub("fixture-token", Path(temp))
             items = [{"number": 1, "node_id": "pr1"}]
-            with patch.object(health.CachedGitHub, "reviews", return_value=[{"pr_number": 1}]) as collect:
+            with patch.object(health.GraphQLScreeningClient, "reviews", return_value=[{"pr_number": 1}]) as collect:
                 self.assertEqual(client.reviews(items), [{"pr_number": 1}])
             collect.assert_called_once_with(items)
 
     def test_non_public_repos_require_an_explicit_opt_in(self):
         with tempfile.TemporaryDirectory() as temp:
             directory = Path(temp)
-            client = health.HealthGitHub("fixture-token", directory)
+            client = health.HealthGitHub("fixture-token", directory, "rest")
             repo = dict(REPO, private=True, visibility="private", created_at="2025-11-01T00:00:00Z")
             with patch.object(client, "request", return_value={"data": repo}):
                 with self.assertRaisesRegex(ValueError, "--allow-private"):
@@ -116,6 +116,22 @@ class HealthTests(unittest.TestCase):
                 report = health.check_repository("example/library", CUTOFF, SNAPSHOT, client, directory,
                                                  allow_private=True)
             self.assertEqual(report["visibility"], "private")
+
+    def test_authenticated_client_prefers_graphql_for_metadata_and_commits(self):
+        with tempfile.TemporaryDirectory() as temp:
+            directory = Path(temp)
+            client = health.HealthGitHub("fixture-token", directory)
+            with patch.object(client, "request") as rest, \
+                    patch.object(client, "repository", return_value=REPO) as metadata, \
+                    patch.object(client, "feature_activity", return_value={"feature_human_commits": 35}) as commits:
+                self.assertEqual(client.repo_metadata("example/library"), REPO)
+                self.assertEqual(client.collect_feature_activity(REPO, CUTOFF, "example__library"),
+                                 {"feature_human_commits": 35})
+            rest.assert_not_called()
+            metadata.assert_called_once_with("example/library")
+            commits.assert_called_once_with(REPO, CUTOFF, directory)
+            with self.assertRaisesRegex(ValueError, "requires a GitHub token"):
+                health.HealthGitHub("", directory, "graphql")
 
     def test_full_report_and_saved_model_scoring(self):
         with tempfile.TemporaryDirectory() as temp:

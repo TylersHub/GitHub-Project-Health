@@ -1,4 +1,5 @@
 from datetime import datetime, timedelta, timezone
+import json
 from pathlib import Path
 import tempfile
 import unittest
@@ -22,11 +23,13 @@ def connection(nodes, after=None, **extra):
 
 def issue(number, **changes):
     value = {
-        "__typename": "Issue", "id": f"node-{number}", "number": number, "state": "OPEN",
+        "__typename": "Issue", "id": f"node-{number}", "number": number,
         "createdAt": START.isoformat(), "closedAt": None, "author": USER,
         "comments": {"totalCount": 0},
     }
+    state = changes.pop("state", "OPEN")
     value.update(changes)
+    value["issueState" if value["__typename"] == "Issue" else "pullRequestState"] = state
     return value
 
 
@@ -73,6 +76,7 @@ class GraphQLScreeningTests(unittest.TestCase):
         items = client.outcome_requests("a/b", START, END)
         self.assertEqual(len(items), 3)
         self.assertEqual(items[1]["user"]["id"], 1)
+        self.assertEqual(items[1]["state"], "open")
         self.assertEqual(items[2]["state"], "closed")
         self.assertEqual(items[2]["pull_request"]["merged_at"], pr["mergedAt"])
         self.assertEqual(client.graphql.call_args_list[1].args[1]["after"], "next")
@@ -83,7 +87,7 @@ class GraphQLScreeningTests(unittest.TestCase):
     def test_search_splits_before_the_thousand_item_cap(self):
         midpoint = START + timedelta(seconds=int((END - START).total_seconds()) // 2)
         client = self.client([
-            {"search": connection([], issueCount=1001)},
+            {"search": connection([], issueCount=1000)},
             {"search": connection([issue(1)], issueCount=1)},
             {"search": connection([issue(2, createdAt=midpoint.isoformat())], issueCount=1)},
             {"search": connection([], issueCount=0)},
@@ -112,7 +116,7 @@ class GraphQLScreeningTests(unittest.TestCase):
 
         human = commit("human")
         merge = dict(commit("merge"), parents={"totalCount": 2})
-        unknown = dict(commit("unknown"), author={"user": None})
+        unknown = dict(commit("unknown"), author={"user": None, "email": "unlinked@example.test"})
         bot = dict(commit("bot"), author={"user": dict(USER, login="renovate")})
         end = dict(commit("end"), authoredDate=START.isoformat())
         client = self.client([
@@ -128,6 +132,9 @@ class GraphQLScreeningTests(unittest.TestCase):
                 {"full_name": "a/b", "default_branch": "main"}, START, Path(directory),
             )
             self.assertEqual(len(list((Path(directory) / "a__b").glob("commits_*.json"))), 2)
+            cache = Path(directory) / "a__b" / "commits_2.json"
+            pages = json.loads(cache.read_text(encoding="utf-8"))
+            self.assertEqual(pages[1]["commit"]["author"]["email"], "unlinked@example.test")
         self.assertEqual(row["feature_human_commits"], 1)
         self.assertEqual(row["feature_human_contributors"], 1)
         self.assertEqual(row["unknown_commit_authors"], 1)

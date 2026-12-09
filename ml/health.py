@@ -30,7 +30,8 @@ from ml.train import ML_DIR, positive_scores
 
 # The existing collection scripts share modules under test/.
 sys.path.insert(0, str(ML_DIR.parent / "test"))
-from github_collection import CachedGitHub, collect_repository, write_json
+from github_collection import collect_repository, write_json
+from github_graphql_screening import GraphQLScreeningClient
 from github_screening import BASE_URL, DEFAULT_OUTCOME_MONTHS, MIN_HUMAN_COMMITS, MIN_REQUESTS, UTC
 from github_screening import add_months, feature_activity, github_token, metadata_reasons, outcome_bounds, parse_date
 from supabase_loader import load_repository
@@ -63,11 +64,23 @@ def repo_name(value):
     return value
 
 
-class HealthGitHub(CachedGitHub):
-    def __init__(self, token, cache_dir):
+class HealthGitHub(GraphQLScreeningClient):
+    def __init__(self, token, cache_dir, transport="auto"):
         super().__init__(token, cache_dir / "http", max_rate_limit_wait=30)
         self.raw_dir = cache_dir
-        self.authenticated = bool(token)
+        if transport == "graphql" and not token:
+            raise ValueError("GraphQL requires a GitHub token. Set GITHUB_TOKEN or use --transport rest.")
+        self.use_graphql = bool(token) and transport != "rest"
+
+    def repo_metadata(self, name):
+        if self.use_graphql:
+            return self.repository(name)
+        return self.request("GET", f"{BASE_URL}/repos/{name}")["data"]
+
+    def collect_feature_activity(self, repo, cutoff, cache_prefix):
+        if self.use_graphql:
+            return self.feature_activity(repo, cutoff, self.raw_dir)
+        return feature_activity(self, repo, cutoff, cache_prefix)
 
     def get(self, url, params, cache_name):
         page = self.request("GET", url, params=params)
@@ -75,13 +88,13 @@ class HealthGitHub(CachedGitHub):
         return page["data"], page["next"]
 
     def reviews(self, items):
-        if self.authenticated:
+        if self.use_graphql:
             return super().reviews(items)
         # GitHub GraphQL requires authentication. Public REST reviews work without it.
         reviews = []
         for item in items:
             number = item["number"]
-            url = f"{BASE_URL}/repos/{self.repository}/pulls/{number}"
+            url = f"{BASE_URL}/repos/{self.repository_name}/pulls/{number}"
             if "merged_at" not in item["pull_request"]:
                 item["pull_request"]["merged_at"] = self.request("GET", url)["data"]["merged_at"]
             for page in self.rest_pages(url + "/reviews", {"per_page": 100}):
@@ -194,12 +207,12 @@ def model_scores(run_dir, report):
 
 
 def check_repository(name, cutoff, snapshot, client, cache_dir, run_dir=None, *, allow_private=False):
-    repo = client.request("GET", f"{BASE_URL}/repos/{name}")["data"]
+    repo = client.repo_metadata(name)
     is_public = not repo.get("private") and repo.get("visibility", "public") == "public"
     if not is_public and not allow_private:
         raise ValueError("Use --allow-private to check a non-public repository you have access to")
     name = repo_name(repo["full_name"])
-    client.repository = name
+    client.repository_name = name
     start = add_months(cutoff, -12)
     observed_start = add_months(cutoff, -DEFAULT_OUTCOME_MONTHS)
     cohort_end, _ = outcome_bounds(observed_start, DEFAULT_OUTCOME_MONTHS)
@@ -208,7 +221,8 @@ def check_repository(name, cutoff, snapshot, client, cache_dir, run_dir=None, *,
               "language": repo.get("language"), "visibility": repo.get("visibility", "public" if is_public else "private"),
               "current_stars": repo["stargazers_count"],
               "currently_archived": repo["archived"], "default_branch": repo.get("default_branch"),
-              "feature_start": start.date().isoformat(), "cutoff": cutoff.date().isoformat()}
+              "feature_start": start.date().isoformat(), "cutoff": cutoff.date().isoformat(),
+              "github_transport": "graphql+rest" if client.use_graphql else "rest"}
     if created >= cohort_end:
         reason = "The repository was created too recently for any requests to qualify for the 90-day follow-up."
         report.update(status="insufficient_history", metrics={}, model={"status": "unavailable"}, reason=reason,
@@ -223,7 +237,7 @@ def check_repository(name, cutoff, snapshot, client, cache_dir, run_dir=None, *,
     cache_prefix = name.replace("/", "__")
     write_json(cache_dir / cache_prefix / "repo.json", repo)
     try:
-        activity = feature_activity(client, repo, cutoff, cache_prefix)
+        activity = client.collect_feature_activity(repo, cutoff, cache_prefix)
     except RuntimeError as error:
         if str(error) != "GitHub returned HTTP 409" or repo.get("size") != 0:
             raise
@@ -296,6 +310,8 @@ def main(argv=None):
     parser.add_argument("--cutoff", type=date.fromisoformat, help="First day of a month in YYYY-MM-DD (UTC)")
     parser.add_argument("--run-dir", type=Path, help="Optional trusted local ML run for exploratory scoring")
     parser.add_argument("--allow-private", action="store_true", help="Include a non-public repo you have permission to read")
+    parser.add_argument("--transport", choices=("auto", "graphql", "rest"), default="auto",
+                        help="Auto uses GraphQL for metadata, commits, and reviews when a token is available")
     parser.add_argument("--json", action="store_true", help="Print machine-readable JSON")
     args = parser.parse_args(argv)
     if args.run_dir is not None and not (args.run_dir / "run_manifest.json").is_file():
@@ -308,7 +324,7 @@ def main(argv=None):
     try:
         with tempfile.TemporaryDirectory(prefix="ghph-health-") as temporary, redirect_stdout(sys.stderr):
             cache_dir = Path(temporary)
-            client = HealthGitHub(github_token(), cache_dir)
+            client = HealthGitHub(github_token(), cache_dir, args.transport)
             with client.session:
                 report = check_repository(args.repository, cutoff, snapshot, client, cache_dir, args.run_dir,
                                           allow_private=args.allow_private)
