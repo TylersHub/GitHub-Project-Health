@@ -16,6 +16,8 @@
 
 Accuracy, alert counts, precision, and recall use a model-score threshold of **0.50**. The dummy raised no alerts, so its precision is undefined. Average precision and ROC AUC use the scores across all four folds.
 
+**Why accuracy is tied.** Model B used all six Model A features plus five concentration and retention features. Its score differed from Model A's on all 200 repositories. At the `0.50` threshold, the models disagreed on six classifications. Each model got three of those six right, so both finished with **183 correct out of 200**. The extra features changed the rankings, and the ranking metrics favored different models.
+
 ## Are the models good enough?
 
 **For a class prototype, yes.** The dummy reached 98% accuracy by predicting that every repository was non-neglected. Both logistic models found three of the four neglected repositories, and only 3 of their 19 alerts were correct.

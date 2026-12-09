@@ -111,11 +111,20 @@ class TrainingTests(unittest.TestCase):
 
             for model_id, rows in predictions.groupby("model_id"):
                 self.assertEqual(list(rows["repo_id"]), list(original_ids))
+                observed = self.target.loc[rows["repo_id"]].to_numpy()
+                self.assertAlmostEqual(results.loc[model_id, "accuracy"],
+                                       np.mean(rows["predicted_class"].to_numpy() == observed))
                 self.assertTrue(rows["score_class_1"].between(0, 1).all())
                 self.assertEqual(list(rows["fold_id"]), list(splits.loc[original_ids, "scoring_fold"]))
                 self.assertTrue(rows["predicted_class"].eq(rows["score_class_1"].ge(0.5)).all())
                 model = joblib.load(result / manifest["models"][model_id]["artifact"])
                 self.assertEqual(len(train.positive_scores(model, self.features.head(3))), 3)
+                if model_id != "dummy":
+                    self.assertEqual(tuple(model.named_steps["preprocess"].transformers_[0][2]),
+                                     train.FEATURES[model_id])
+
+            scores = predictions.pivot(index="repo_id", columns="model_id", values="score_class_1")
+            self.assertFalse(np.allclose(scores["model_a"], scores["model_b"]))
 
             dummy = predictions.loc[predictions["model_id"].eq("dummy"), "score_class_1"]
             np.testing.assert_allclose(dummy, 53 / 200)

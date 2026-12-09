@@ -8,11 +8,15 @@ Run this from the `GitHub-Project-Health` folder. Replace `pallets/itsdangerous`
 
 ## Set up once
 
-1. [Set up Python 3.11 and the ML virtual environment](README.md#install-the-python-packages).
+1. [Set up Python 3.11 and the ML virtual environment](README.md#install-the-python-packages). If you already created it, rerun the install command below to add the GitHub and database dependencies, including `psycopg`.
+
+   ```powershell
+   .\ml\.venv\Scripts\python.exe -m pip install -r .\ml\requirements.txt
+   ```
+
 2. Install Node.js 22 and run these commands from the project folder. The command uses an embedded local database for the existing SQL feature calculations. It starts and stops the database automatically. Supabase credentials are unnecessary.
 
    ```powershell
-   .\ml\.venv\Scripts\python.exe -m pip install -r .\test\requirements.txt
    Push-Location .\db
    npm.cmd ci
    Pop-Location
@@ -22,7 +26,17 @@ Run this from the `GitHub-Project-Health` folder. Replace `pallets/itsdangerous`
 
 ## Read the report
 
-The default window is the last 12 full calendar months, ending at the start of the current month in UTC. The report includes human commit counts and recency, contributor concentration, open issues and pull requests, and how often requests receive responses or reviews. A repository with a short history gets an explanation. For a rate with no eligible requests, `unavailable` means there was too little data to calculate it. Historical open status is approximate because GitHub may have reopened items since the cutoff.
+The first line shows the repository's **observed maintenance health**. It uses the eight months ending at the cutoff and counts human-opened issues and pull requests that had time for 90 days of follow-up. A request counts as neglected when it received no response from another human within 30 days and was still open and unmerged at day 90.
+
+| Health status | What it means |
+|---|---|
+| **Maintenance neglect observed** | At least five requests qualified, and at least 70% were neglected. |
+| **Below the maintenance-neglect threshold** | At least five requests qualified, and fewer than 70% were neglected. |
+| **Insufficient evidence** | Too few requests qualified or the necessary history was unavailable. |
+
+The terminal shows the observation dates and the counts behind the status. JSON includes these in `health`. The 70% rule matches the ML export. The observed status uses completed follow-up and is available independently of the optional model scores.
+
+The cutoff defaults to the start of the current month in UTC. When 12 months of history are available, the report also shows human commit counts, contributor concentration, and issue and PR activity from that period. Historical open status is approximate because GitHub may have reopened items since the cutoff.
 
 Use `--cutoff 2024-11-01` to choose a historical month boundary. Use `--json` to get all features and the report status in a machine-readable format. Progress and errors go to the terminal's error stream, so you can save the JSON independently.
 

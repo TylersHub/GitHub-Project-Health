@@ -1,4 +1,4 @@
-"""Check recent activity and optionally score maintenance neglect for one GitHub repo."""
+"""Report observed maintenance health and optional model scores for one GitHub repo."""
 
 import argparse
 from contextlib import contextmanager, redirect_stdout
@@ -14,20 +14,30 @@ from urllib.parse import urlsplit
 
 import joblib
 import pandas as pd
-import psycopg
 import requests
+
+try:
+    import psycopg
+except ImportError as error:
+    raise SystemExit(
+        "The Python interpreter running ml.health could not load psycopg. "
+        "From the project folder in PowerShell, run:\n"
+        r"  .\ml\.venv\Scripts\python.exe -m pip install -r .\ml\requirements.txt"
+        "\nThen run ml.health using that same interpreter."
+    ) from error
 
 from ml.train import ML_DIR, positive_scores
 
 # The existing collection scripts share modules under test/.
 sys.path.insert(0, str(ML_DIR.parent / "test"))
 from github_collection import CachedGitHub, collect_repository, write_json
-from github_screening import BASE_URL, MIN_HUMAN_COMMITS, UTC, add_months, feature_activity
-from github_screening import github_token, metadata_reasons, parse_date
+from github_screening import BASE_URL, DEFAULT_OUTCOME_MONTHS, MIN_HUMAN_COMMITS, MIN_REQUESTS, UTC
+from github_screening import add_months, feature_activity, github_token, metadata_reasons, outcome_bounds, parse_date
 from supabase_loader import load_repository
 
 
 REPO_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9_.-]+")
+NEGLECT_THRESHOLD_PERCENT = 70  # Match the checked-in ML export's label.
 METRICS = {
     "human_commits": "Human non-merge commits",
     "human_contributors": "Human contributors",
@@ -113,19 +123,46 @@ def local_database():
         node.stdout.close()
 
 
-def study_features(bundle):
+def study_measurements(bundle, observed_start):
     repo_id = bundle["repository"]["id"]
     cutoff = bundle["specification"]["cutoff"][:10]
     with local_database() as connection:
         load_repository(connection, bundle)
         connection.execute("select ghph.build_study_features(%s, %s)", (cutoff, [repo_id]))
-        result = connection.execute("""
+        features = connection.execute("""
             select metrics from ghph.study_features
             where repo_id = %s and t0 = %s and coverage_complete
         """, (repo_id, cutoff)).fetchone()
-    if result is None:
-        raise RuntimeError("The available GitHub history did not cover the full feature window")
-    return result[0]
+        connection.execute("select ghph.build_maintenance_outcomes(%s, %s, %s)",
+                           (observed_start, DEFAULT_OUTCOME_MONTHS, [repo_id]))
+        counts = connection.execute("""
+            select eligible_issues + eligible_prs, neglected_issues + neglected_prs
+            from ghph.maintenance_outcomes
+            where repo_id = %s and t0 = %s and label_window_months = %s and coverage_complete
+        """, (repo_id, observed_start, DEFAULT_OUTCOME_MONTHS)).fetchone()
+    return features[0] if features else None, counts
+
+
+def observed_health(observed_start, cohort_end, cutoff, counts=None, *, reason=None):
+    eligible, neglected = counts if counts is not None else (None, None)
+    health = {
+        "status": "insufficient_evidence", "label": "Insufficient evidence",
+        "observed_start": observed_start.date().isoformat(),
+        "observed_end_exclusive": cutoff.date().isoformat(),
+        "request_cohort_end_exclusive": cohort_end.date().isoformat(),
+        "eligible_requests": eligible, "neglected_requests": neglected,
+        "neglected_rate": neglected / eligible if eligible else None,
+        "minimum_eligible_requests": MIN_REQUESTS, "neglect_threshold_percent": NEGLECT_THRESHOLD_PERCENT,
+    }
+    if eligible is None:
+        health["reason"] = reason or "Complete issue, comment, and review history was unavailable."
+    elif eligible < MIN_REQUESTS:
+        health["reason"] = reason or f"Found {eligible} eligible requests. At least {MIN_REQUESTS} are required."
+    elif 100 * neglected >= NEGLECT_THRESHOLD_PERCENT * eligible:
+        health.update(status="neglect_observed", label="Maintenance neglect observed")
+    else:
+        health.update(status="below_neglect_threshold", label="Below the maintenance-neglect threshold")
+    return health
 
 
 def model_scores(run_dir, report):
@@ -164,14 +201,23 @@ def check_repository(name, cutoff, snapshot, client, cache_dir, run_dir=None, *,
     name = repo_name(repo["full_name"])
     client.repository = name
     start = add_months(cutoff, -12)
+    observed_start = add_months(cutoff, -DEFAULT_OUTCOME_MONTHS)
+    cohort_end, _ = outcome_bounds(observed_start, DEFAULT_OUTCOME_MONTHS)
+    created = parse_date(repo["created_at"])
     report = {"repository": name, "repo_id": repo["id"], "url": repo["html_url"],
               "language": repo.get("language"), "visibility": repo.get("visibility", "public" if is_public else "private"),
               "current_stars": repo["stargazers_count"],
               "currently_archived": repo["archived"], "default_branch": repo.get("default_branch"),
               "feature_start": start.date().isoformat(), "cutoff": cutoff.date().isoformat()}
-    if parse_date(repo["created_at"]) > start or not repo.get("default_branch"):
-        report.update(status="insufficient_history", metrics={}, model={"status": "unavailable"},
-                      reason="Repository needs an accessible default branch and 12 months of history before the cutoff.")
+    if created >= cohort_end:
+        reason = "The repository was created too recently for any requests to qualify for the 90-day follow-up."
+        report.update(status="insufficient_history", metrics={}, model={"status": "unavailable"}, reason=reason,
+                      health=observed_health(observed_start, cohort_end, cutoff, (0, 0), reason=reason))
+        return report
+    if not repo.get("default_branch"):
+        reason = "The repository has no accessible default branch."
+        report.update(status="insufficient_history", metrics={}, model={"status": "unavailable"}, reason=reason,
+                      health=observed_health(observed_start, cohort_end, cutoff, reason=reason))
         return report
 
     cache_prefix = name.replace("/", "__")
@@ -181,16 +227,19 @@ def check_repository(name, cutoff, snapshot, client, cache_dir, run_dir=None, *,
     except RuntimeError as error:
         if str(error) != "GitHub returned HTTP 409" or repo.get("size") != 0:
             raise
-        report.update(status="insufficient_history", metrics={}, model={"status": "unavailable"},
-                      reason="GitHub reports an empty repository with no commit history.")
-        return report
+        activity = {"feature_commit_history_complete": True}
     bundle = collect_repository(client, cache_dir, {
         "feature_start": start.isoformat(), "cutoff": cutoff.isoformat(),
         "outcome_end": cutoff.isoformat(), "snapshot_at": snapshot.isoformat(),
     }, {"repository": name, **activity}, feature_only=True)
-    features = study_features(bundle)
-    report.update(status="measured", metrics=features, model={"status": "not_requested"},
+    features, counts = study_measurements(bundle, observed_start.date())
+    report.update(health=observed_health(observed_start, cohort_end, cutoff, counts),
                   historical_status_method=bundle["historical_status_method"])
+    if features is None:
+        report.update(status="insufficient_history", metrics={}, model={"status": "unavailable"},
+                      reason="Activity metrics and model scores require 12 months of accessible repository history.")
+        return report
+    report.update(status="measured", metrics=features, model={"status": "not_requested"})
     if run_dir is not None:
         reasons = metadata_reasons(repo, cutoff, original_creation_limit=False)
         if features["human_commits"] < MIN_HUMAN_COMMITS:
@@ -205,12 +254,21 @@ def check_repository(name, cutoff, snapshot, client, cache_dir, run_dir=None, *,
 
 
 def print_report(report):
-    print(f"{report['repository']} | {report['feature_start']} to {report['cutoff']} (exclusive, UTC)")
+    print(f"{report['repository']} | Health status: {report['health']['label']}")
+    health = report["health"]
+    print(f"Observed maintenance window: {health['observed_start']} to {health['observed_end_exclusive']} (exclusive, UTC)")
+    if "reason" in health:
+        print(health["reason"])
+    else:
+        print(f"{health['neglected_requests']} of {health['eligible_requests']} eligible requests neglected "
+              f"({health['neglected_rate']:.1%}; threshold {health['neglect_threshold_percent']}%).")
     print(f"Language: {report['language'] or 'unknown'} | Current stars: {report['current_stars']:,} | "
           f"Currently archived: {'yes' if report['currently_archived'] else 'no'}")
     if report["status"] != "measured":
-        print(report["reason"])
+        if report["reason"] != health.get("reason"):
+            print(report["reason"])
         return
+    print(f"\nActivity window: {report['feature_start']} to {report['cutoff']} (exclusive, UTC)")
     for column, label in METRICS.items():
         value = report["metrics"].get(column)
         if value is None:
