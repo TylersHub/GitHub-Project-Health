@@ -155,7 +155,7 @@ def discover(client, limit):
         page += 1
 
 
-def metadata_reasons(repo, cutoff):
+def metadata_reasons(repo, cutoff, *, original_creation_limit=True):
     reasons = []
     if repo.get("private") or repo.get("visibility") != "public":
         reasons.append("Repository must be public")
@@ -174,7 +174,7 @@ def metadata_reasons(repo, cutoff):
     if not MIN_STARS <= repo["stargazers_count"] <= MAX_STARS:
         reasons.append(f"Current stars must be between {MIN_STARS} and {MAX_STARS}")
     created = parse_date(repo["created_at"])
-    if created.date() > CREATED_ON_OR_BEFORE.date():
+    if original_creation_limit and created.date() > CREATED_ON_OR_BEFORE.date():
         reasons.append("Repository must have been created on or before November 1, 2023")
     if created > add_months(cutoff, -12):
         reasons.append("Repository must exist for the full pre-cutoff feature window")

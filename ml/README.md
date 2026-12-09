@@ -5,6 +5,7 @@ These models predict the exported `maintenance_neglected` label. A repository is
 ## Start here
 
 - **See how the models did.** Open [model results and accuracy](RESULTS.md).
+- **Check a GitHub repository by name or URL.** Follow the [single-repository command guide](REPO_HEALTH.md).
 - **Reproduce the results.** [Install the packages](#install-the-python-packages) once, then [train the models](#train-the-models).
 - **Read the generated files.** Open the [output file guide](OUTPUT_GUIDE.md).
 - **Use a saved model.** [Score a new feature CSV](#score-new-repositories) once Furkan provides one.

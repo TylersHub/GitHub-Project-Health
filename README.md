@@ -54,6 +54,8 @@ test/
 
 For the machine learning component, start with the [ML guide](ml/README.md) or open [model results and accuracy](ml/RESULTS.md). Training and scoring use local files. The credentials below are for GitHub collection and hosted database work.
 
+To check a single GitHub repository by name or URL, follow the [repository health command guide](ml/REPO_HEALTH.md).
+
 1. Get the database passwords and pooler host from Zihad (privately).
 2. Copy `.env.example` to `.env` and fill it in.
 3. Create a fine grained GitHub token with read access to public repositories and put it in `.env`.
