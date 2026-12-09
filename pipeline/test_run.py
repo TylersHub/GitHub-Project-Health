@@ -60,6 +60,23 @@ class SummarizeHealthTest(unittest.TestCase):
 
 
 @mock.patch.dict(os.environ, {"GITHUB_STEP_SUMMARY": ""})
+class TableauOutputTest(unittest.TestCase):
+    def test_new_repo_sits_next_to_study_repos(self):
+        report = {"repository": "o/new", "status": "measured",
+                  "health": {"status": "neglect_observed", "label": "Neglect", "eligible_requests": 9},
+                  "metrics": {"bf80": 1, "issue_no_response_30d_fraction": 0.8},
+                  "model": {"status": "exploratory", "scores": {"model_a": {"score": 0.7, "flagged": True}}}}
+        flat = run.flatten_metrics(report)
+        self.assertEqual(flat["health_eligible_requests"], 9)
+        self.assertEqual(flat["bf80"], 1)
+        rows = run.comparison_rows([flat], run.DEFAULT_DATA_DIR, None)
+        self.assertEqual(sum(r["group"] == "Study repositories (250)" for r in rows), 250)
+        new = rows[-1]
+        self.assertEqual((new["group"], new["neglect"], new["model_a_score"]), ("New repository", "Neglected", 0.7))
+        self.assertEqual(new["issue_no_response_30d_fraction"], 0.8)
+
+
+@mock.patch.dict(os.environ, {"GITHUB_STEP_SUMMARY": ""})
 class DryRunTest(unittest.TestCase):
     def test_dry_run_writes_manifest_without_running(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -68,6 +85,14 @@ class DryRunTest(unittest.TestCase):
             manifest = json.loads(next(Path(tmp).glob("*/manifest.json")).read_text(encoding="utf-8"))
             self.assertEqual(manifest["status"], "ok")
             self.assertEqual([s["stage"] for s in manifest["stages"]], ["train", "abtest", "health"])
+
+    def test_repo_flag_overrides_watchlist(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            run.main(["--stages", "health", "--repo", "o/one", "--repo", "o/two", "--runs-dir", tmp, "--dry-run"])
+            manifest = json.loads(next(Path(tmp).glob("*/manifest.json")).read_text(encoding="utf-8"))
+            commands = manifest["stages"][0]["commands"]
+            self.assertEqual(len(commands), 2)
+            self.assertIn("o/one", commands[0])
 
     def test_stage_needing_screening_dir_fails_cleanly(self):
         with tempfile.TemporaryDirectory() as tmp:

@@ -23,6 +23,9 @@ Examples (from the repository root):
   # Weekly health check of the watchlist (needs GITHUB_TOKEN for busy repositories).
   python -m pipeline.run --stages train,health
 
+  # Put one new repository through the pipeline and score it.
+  python -m pipeline.run --stages train,health --repo pallets/itsdangerous
+
   # Full rebuild from saved GitHub caches, without calling GitHub (needs GHPH_DATABASE_URL).
   python -m pipeline.run --stages load,clean,train,abtest \\
       --screening-dir data/raw/screening/20261206T000613958311Z \\
@@ -106,6 +109,61 @@ def summarize_health(report):
     }
 
 
+def flatten_metrics(report):
+    """One row per repository for Tableau: health, scores and every measured feature."""
+    row = summarize_health(report)
+    health = report.get("health", {})
+    for key, value in health.items():
+        if key not in ("status", "label") and (value is None or isinstance(value, (int, float, str, bool))):
+            row[f"health_{key}"] = value
+    for key, value in (report.get("metrics") or {}).items():
+        if isinstance(value, (int, float, str, bool)) or value is None:
+            row[key] = value
+    return row
+
+
+def comparison_rows(new_rows, data_dir, train_run_dir):
+    """New repositories next to the 250 study repositories, in one table for Tableau.
+
+    Study rows carry their label and, when a training run is given, their
+    development (out-of-fold) scores, so new and study scores sit on one scale.
+    """
+    study_path = Path(data_dir) / "ghph_cleaned.csv"
+    with open(study_path, encoding="utf-8") as handle:
+        study = list(csv.DictReader(handle))
+    skip = {"repo_id", "full_name", "t0", "feature_window_months", "label_window_months", "maintenance_neglected"}
+    features = [c for c in study[0] if c not in skip]
+    scores = {}
+    if train_run_dir and (Path(train_run_dir) / "predictions.csv").exists():
+        with open(Path(train_run_dir) / "predictions.csv", encoding="utf-8") as handle:
+            for row in csv.DictReader(handle):
+                scores.setdefault(row["repo_id"], {})[row["model_id"]] = row["score_class_1"]
+    rows = []
+    for row in study:
+        repo_scores = scores.get(row["repo_id"], {})
+        rows.append({"group": "Study repositories (250)", "repository": row["full_name"],
+                     "neglect": "Neglected" if row["maintenance_neglected"] == "1" else "Not neglected",
+                     "model_a_score": repo_scores.get("model_a", ""), "model_b_score": repo_scores.get("model_b", ""),
+                     **{f: row[f] for f in features}})
+    labels = {"neglect_observed": "Neglected", "below_neglect_threshold": "Not neglected"}
+    for row in new_rows:
+        rows.append({"group": "New repository", "repository": row["repository"],
+                     "neglect": labels.get(row["health_status"], "Insufficient evidence"),
+                     "model_a_score": row.get("model_a_score"), "model_b_score": row.get("model_b_score"),
+                     **{f: row.get(f) for f in features}})
+    return rows
+
+
+def write_csv(path, rows):
+    fields = []
+    for row in rows:
+        fields += [key for key in row if key not in fields]
+    with open(path, "w", newline="", encoding="utf-8") as handle:
+        writer = csv.DictWriter(handle, fieldnames=fields)
+        writer.writeheader()
+        writer.writerows(rows)
+
+
 class Runner:
     def __init__(self, args, run_root):
         self.args = args
@@ -185,10 +243,10 @@ class Runner:
         return [self.call(command, stdout_path=log)], {"report": str(log)}
 
     def stage_health(self):
-        repos = read_watchlist(self.args.watchlist)
+        repos = self.args.repo or read_watchlist(self.args.watchlist)
         out_dir = self.run_root / "health"
         out_dir.mkdir(parents=True, exist_ok=True)
-        commands, rows, failures = [], [], []
+        commands, rows, metric_rows, failures = [], [], [], []
         for repo in repos:
             target = out_dir / (repo.replace("/", "__") + ".json")
             command = [self.python, "-m", "ml.health", repo, "--json"]
@@ -202,16 +260,21 @@ class Runner:
                 failures.append({"repository": repo, "error": str(error)})
                 continue
             if not self.args.dry_run:
-                rows.append(summarize_health(json.loads(target.read_text(encoding="utf-8"))))
+                report = json.loads(target.read_text(encoding="utf-8"))
+                rows.append(summarize_health(report))
+                metric_rows.append(flatten_metrics(report))
         summary = out_dir / "summary.csv"
+        outputs = {}
         if rows:
-            with open(summary, "w", newline="", encoding="utf-8") as handle:
-                writer = csv.DictWriter(handle, fieldnames=list(rows[0]))
-                writer.writeheader()
-                writer.writerows(rows)
+            write_csv(summary, rows)
+            write_csv(out_dir / "metrics.csv", metric_rows)
+            compare = out_dir / "tableau_compare.csv"
+            write_csv(compare, comparison_rows(metric_rows, self.data_dir, self.train_run_dir))
+            outputs = {"metrics": str(out_dir / "metrics.csv"), "tableau": str(compare)}
         if failures and not rows and not self.args.dry_run:
             raise StageError(f"every watchlist repository failed: {failures}")
-        return commands, {"summary": str(summary) if rows else None, "checked": len(rows), "failed": failures}
+        return commands, {"summary": str(summary) if rows else None, **outputs,
+                          "checked": len(rows), "failed": failures}
 
     def stage_tests(self):
         commands = [
@@ -276,6 +339,8 @@ def build_parser():
                         help="Cleaned dataset for training when 'clean' is not run (default: analyst_cleaned_250)")
     parser.add_argument("--output-dir", default=str(ROOT / "ml" / "outputs"), help="Parent folder for training runs")
     parser.add_argument("--run-dir", help="Existing trusted training run to score with, when 'train' is not run")
+    parser.add_argument("--repo", action="append", default=[],
+                        help="Repository for the health stage (owner/repo or URL); repeat it. Overrides the watchlist")
     parser.add_argument("--watchlist", default=str(DEFAULT_WATCHLIST), help="Repositories for the health stage")
     parser.add_argument("--cutoff", help="Health check cutoff, first day of a month (default: current month)")
     parser.add_argument("--threshold-percent", type=int, default=70, help="Neglect threshold for the clean stage")

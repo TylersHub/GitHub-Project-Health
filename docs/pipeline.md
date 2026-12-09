@@ -48,6 +48,35 @@ With Docker: `docker compose run --rm app python -m pipeline.run --stages tests,
 
 Each run writes `pipeline/runs/<UTC time>/manifest.json` with the git commit, every command, its timing and its outputs, plus `ab_test.txt` and `health/summary.csv` when those stages ran. The folder is excluded from Git.
 
+## Put a new repository through the pipeline
+
+The full study took about 16 hours to collect (250 repositories, 20 months each). One new repository takes minutes: the `health` stage downloads only that repository's history, computes the same features with the same SQL in a local database, and scores it with the freshly trained models.
+
+```bash
+docker compose build
+docker compose up -d warehouse          # live Postgres container with the warehouse schema
+docker compose ps                       # warehouse shows "running (healthy)"
+docker compose run --rm app python -m pipeline.run --stages tests,train,abtest,health --repo OWNER/REPO
+```
+
+Put `GITHUB_TOKEN` in `.env` first, or GitHub may rate limit a busy repository.
+
+What the repository needs:
+
+| History | What you get |
+| --- | --- |
+| Under about 3 months | Health status "insufficient evidence": no request has had its 90-day follow-up yet |
+| 3 to 12 months | Observed health (share of requests left unanswered), no model score |
+| 12 months or more, Python, 200 to 20,000 stars, 30+ human commits in the last year, not archived | Observed health and Model A and Model B scores |
+
+The outputs land in `pipeline/runs/<UTC time>/health/`, mounted from the container to your machine:
+
+- `summary.csv`: one row per repository with health status and both model scores.
+- `metrics.csv`: the same plus every measured feature.
+- `tableau_compare.csv`: the new repository next to the 250 study repositories (with their development scores), one table for Tableau. Use the `group` column to tell them apart.
+
+In Tableau: **Connect › Text file › `tableau_compare.csv`**. Useful sheets: `issue_no_response_30d_fraction` against `days_since_last_commit` coloured by `group`; `model_b_score` by `repository` with a reference line at 0.5; a text table filtered to `group = New repository`.
+
 ## GitHub Actions
 
 | Workflow | When | Stages | Secrets |
