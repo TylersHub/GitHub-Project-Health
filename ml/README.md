@@ -70,6 +70,6 @@ This writes one row per repository per model. `score_class_1` ranks repositories
 - [x] Train and test the dummy, Model A, and Model B.
 - [x] Export the fold assignments and development scores.
 - [x] Save the fitted pipelines and verify that they reload.
-- [ ] Reproduce the run locally and share `results.csv`, `predictions.csv`, `splits.csv`, and `run_manifest.json` with Tasfia.
+- [x] Reproduce the run locally and share `results.csv`, `predictions.csv`, `splits.csv`, and `run_manifest.json` with Tasfia.
 - [ ] Ask Hurera and Furkan for an independently selected, consistently labeled cohort if the team wants an evidence-backed Model A vs. Model B comparison.
 - [ ] Score that cohort with the saved run and give Tasfia the scores for formal evaluation. If a new cohort is unavailable, present the current numbers as prototype results.

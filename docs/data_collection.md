@@ -29,8 +29,8 @@ Successful request caches are reused after interruptions. See
 
 | Option | Verdict | Why |
 |---|---|---|
-| REST API with `per_page=100` | **use for almost everything** | Lists return up to 100 items per call; commits accept `since` and `until`, issues and comments accept `since` |
-| GraphQL API | **use only for PR reviews** | REST needs one call per PR for reviews; one GraphQL query can return 100 PRs with their reviews. Limits: 100 items per connection, 5,000 points per hour |
+| GraphQL | Default for per-repository screening and authenticated health metadata, commits, and reviews | Requests only the fields the project uses, searches the bounded historical request cohort, and batches reviews across multiple PRs. |
+| REST | Repository discovery, full backlog, and repository-wide conversation comments | The repository-wide lists fetch issues and PRs together and retrieve comments without opening every thread. REST also supports unauthenticated health checks on public data. |
 | GH Archive (BigQuery event dumps) | **do not use for commits** | Since October 2025, GitHub no longer includes commit details in push events, so commit authors cannot be recovered from the archive for recent months. Needs a Google Cloud account too |
 | PyGithub (Python wrapper for REST) | **fine to use** | Actively maintained (2.9.1, April 2026), handles pagination and retries on rate limit errors. Plain `requests` is equally fine and easier to cache |
 
@@ -38,16 +38,17 @@ Successful request caches are reused after interruptions. See
 
 | Data | Endpoint | Calls (rough) |
 |---|---|---|
-| Repo metadata | `GET /repos/{owner}/{repo}` | 1 |
-| Commits | `GET /repos/{o}/{r}/commits?since=&until=&per_page=100` | commits / 100 |
+| Repo metadata | GraphQL `repository(owner:, name:)` | 1 |
+| Default-branch commits | GraphQL `Commit.history(since:, until:)` | commits / 100 |
+| Historical screening cohort | GraphQL `search(type: ISSUE)` with separate issue and PR queries, bounded by creation time | results / 100 plus date splits for large cohorts |
 | Issues and PRs, recent activity | `GET /repos/{o}/{r}/issues?state=all&since=&per_page=100` | items / 100 |
 | Issues and PRs, still open | `GET /repos/{o}/{r}/issues?state=open&per_page=100` (no `since`) | open items / 100 |
 | Comments | `GET /repos/{o}/{r}/issues/comments?since=&per_page=100` (whole repo, not per issue) | comments / 100 |
 | Releases | `GET /repos/{o}/{r}/releases?per_page=100` | 1 to 2 |
 | Tags | `GET /repos/{o}/{r}/tags?per_page=100` | 1 to 2 |
-| PR reviews | GraphQL `pullRequests(first: 100) { reviews(first: 20) }` | PRs / 100 |
+| PR reviews | GraphQL `nodes(ids:)` with `reviews(first: 100)` on each PR | batches of 20 PRs plus additional review pages |
 
-Paginate both the PR connection and every nested reviews connection; the first 20 reviews are not necessarily all reviews. REST per-PR reviews are a fallback. Commit queries use the study bounds; filter returned event timestamps to the same half-open interval. Update-filtered endpoints may return items outside that interval.
+Follow every review and history cursor. Split a screening search when it reaches GitHub's 1,000-result cap and check that paginated totals match GitHub's count. A partial response leaves the repository incomplete. Commit queries use the study bounds and filter returned authored timestamps to the same half-open interval. See [GitHub's comparison of REST and GraphQL](https://docs.github.com/en/rest/about-the-rest-api/comparing-githubs-rest-api-and-graphql-api) and [GraphQL pagination](https://docs.github.com/en/graphql/guides/using-pagination-in-the-graphql-api).
 
 **Why two issue pulls:** `since` on the issues endpoint filters by *last updated* time, not creation time. An issue opened in 2020 that is still open but untouched since would be missed, which undercounts the open backlog at t0. The second pull (all open items, no `since`) closes that gap. Upsert both into the same table.
 

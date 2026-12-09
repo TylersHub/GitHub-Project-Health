@@ -222,10 +222,33 @@ def feature_activity(client, repo, cutoff, cache_prefix):
     }
 
 
-def screen(client, name, cutoff, snapshot, outcome_months=DEFAULT_OUTCOME_MONTHS):
+def rest_outcome_items(client, name, cache_prefix, cutoff, cohort_end):
+    url = f"{BASE_URL}/repos/{name}/issues"
+    params = {"state": "all", "sort": "created", "direction": "desc", "per_page": 100}
+    page = 1
+    while url:
+        items, url = client.get(url, params, f"{cache_prefix}/issues_{page}.json")
+        for item in items:
+            created = parse_date(item["created_at"])
+            if created < cutoff:
+                return
+            if created < cohort_end:
+                yield item
+        params = None
+        page += 1
+
+
+def screen(client, name, cutoff, snapshot, outcome_months=DEFAULT_OUTCOME_MONTHS, *, graphql=None):
     cohort_end, outcome_end = outcome_bounds(cutoff, outcome_months)
     cache_prefix = name.replace("/", "__")
-    repo, _ = client.get(f"{BASE_URL}/repos/{name}", None, f"{cache_prefix}/repo.json")
+    if graphql is None:
+        repo, _ = client.get(f"{BASE_URL}/repos/{name}", None, f"{cache_prefix}/repo.json")
+    else:
+        from github_collection import write_json
+
+        repo = graphql.repository(name)
+        cache_prefix = repo["full_name"].replace("/", "__")
+        write_json(client.raw_dir / cache_prefix / "repo.json", repo)
     result = {
         "repository": repo["full_name"],
         "url": repo["html_url"],
@@ -254,7 +277,10 @@ def screen(client, name, cutoff, snapshot, outcome_months=DEFAULT_OUTCOME_MONTHS
         )
         return result
 
-    result.update(feature_activity(client, repo, cutoff, cache_prefix))
+    if graphql is None:
+        result.update(feature_activity(client, repo, cutoff, cache_prefix))
+    else:
+        result.update(graphql.feature_activity(repo, cutoff, client.raw_dir))
     if result["feature_human_commits"] < MIN_HUMAN_COMMITS:
         result["reasons"].append(
             f"Need at least {MIN_HUMAN_COMMITS} human non-merge feature commits; "
@@ -268,42 +294,27 @@ def screen(client, name, cutoff, snapshot, outcome_months=DEFAULT_OUTCOME_MONTHS
     if result["reasons"]:
         return result
 
-    url = f"{BASE_URL}/repos/{repo['full_name']}/issues"
-    params = {
-        "state": "all", "sort": "created", "direction": "desc", "per_page": 100,
-    }
-    page = 1
+    if graphql is None:
+        items = rest_outcome_items(client, repo["full_name"], cache_prefix, cutoff, cohort_end)
+    else:
+        items = list(graphql.outcome_requests(repo["full_name"], cutoff, cohort_end).values())
+        write_json(client.raw_dir / cache_prefix / "issues_1.json", items)
     seen = set()
     issues = prs = unknown = 0
-    while url:
-        items, next_url = client.get(
-            url, params, f"{cache_prefix}/issues_{page}.json",
-        )
-        for item in items:
-            created = parse_date(item["created_at"])
-            if created < cutoff:
-                next_url = None
-                break
-            if created >= cohort_end or item["number"] in seen:
-                continue
-            seen.add(item["number"])
-            if not is_human(item.get("user")):
-                user = item.get("user") or {}
-                login = user.get("login", "").lower()
-                if (
-                    user.get("type") != "Bot"
-                    and not login.endswith("[bot]")
-                    and login not in KNOWN_BOTS
-                ):
-                    unknown += 1
-                continue
-            if "pull_request" in item:
-                prs += 1
-            else:
-                issues += 1
-        url = next_url
-        params = None
-        page += 1
+    for item in items:
+        if item["number"] in seen:
+            continue
+        seen.add(item["number"])
+        if not is_human(item.get("user")):
+            user = item.get("user") or {}
+            login = user.get("login", "").lower()
+            if user.get("type") != "Bot" and not login.endswith("[bot]") and login not in KNOWN_BOTS:
+                unknown += 1
+            continue
+        if "pull_request" in item:
+            prs += 1
+        else:
+            issues += 1
 
     total = issues + prs
     result.update(
@@ -321,7 +332,7 @@ def screen(client, name, cutoff, snapshot, outcome_months=DEFAULT_OUTCOME_MONTHS
     return result
 
 
-def save_reports(output, report, client):
+def save_reports(output, report, client, graphql=None):
     eligible = {}
     for result in report["results"]:
         if result["status"] == "eligible":
@@ -329,7 +340,10 @@ def save_reports(output, report, client):
     selected = list(eligible.values())
     target = report["target_eligible"]
     report.update(
-        api_calls=client.calls,
+        api_calls=client.calls + (graphql.calls if graphql else 0),
+        rest_calls=client.calls,
+        graphql_calls=graphql.calls if graphql else 0,
+        graphql_points=graphql.graphql_points if graphql else 0,
         eligible_count=len(selected),
         target_reached=len(selected) >= target if target is not None else None,
         shortfall=max(0, target - len(selected)) if target is not None else None,
@@ -367,6 +381,8 @@ def main(argv=None):
                         help="Outcome horizon, applied to the entire batch (default: 8)")
     parser.add_argument("--output", type=Path,
                         help="Output directory for report.json and raw endpoint pages")
+    parser.add_argument("--transport", choices=("graphql", "rest"), default="graphql",
+                        help="Per-repository screening API (default: graphql); discovery uses REST")
     args = parser.parse_args(argv)
     if not 1 <= args.limit <= 1000:
         parser.error("--limit must be between 1 and GitHub's 1000-result search cap")
@@ -395,9 +411,17 @@ def main(argv=None):
         Path(__file__).resolve().parents[1] / "data" / "raw" / "screening"
         / snapshot.strftime("%Y%m%dT%H%M%S%fZ")
     )
+    if (output / "report.json").exists():
+        parser.error("Choose a new screening output directory so saved endpoint pages from different runs cannot mix")
     output.mkdir(parents=True, exist_ok=True)
     client = GitHub(token, output)
+    graphql = None
+    if args.transport == "graphql":
+        from github_graphql_screening import GraphQLScreeningClient
+
+        graphql = GraphQLScreeningClient(token, output / "graphql_cache")
     report = {
+        "eligibility_transport": args.transport,
         "snapshot_at": snapshot.isoformat(),
         "cutoff": cutoff.isoformat(),
         "feature_start": add_months(cutoff, -12).isoformat(),
@@ -434,7 +458,7 @@ def main(argv=None):
     }
     failed = False
     interrupted = False
-    save_reports(output, report, client)
+    save_reports(output, report, client, graphql)
     print(f"Output directory: {output}", flush=True)
     seen = set()
     try:
@@ -446,7 +470,7 @@ def main(argv=None):
             print(f"Checking: {name} "
                   f"({report['eligible_count']} eligible so far)", flush=True)
             try:
-                result = screen(client, name, cutoff, snapshot, args.outcome_months)
+                result = screen(client, name, cutoff, snapshot, args.outcome_months, graphql=graphql)
             except (requests.RequestException, ValueError, KeyError, RuntimeError) as error:
                 failed = True
                 result = {
@@ -469,7 +493,7 @@ def main(argv=None):
                     print("  Outcome evidence: "
                           + ("preferred (10+)" if result["preferred_outcome_evidence"]
                              else "minimum only (5-9)"))
-            save_reports(output, report, client)
+            save_reports(output, report, client, graphql)
             if report["target_reached"]:
                 break
     except (requests.RequestException, ValueError, KeyError, RuntimeError) as error:
@@ -480,7 +504,7 @@ def main(argv=None):
         interrupted = True
         print("\nInterrupted; completed results have been saved.", file=sys.stderr)
     report["run_complete"] = not failed and not interrupted
-    save_reports(output, report, client)
+    save_reports(output, report, client, graphql)
     print(f"Eligible for full collection: {report['eligible_count']}/"
           f"{len(report['results'])} checked")
     if report["shortfall"]:

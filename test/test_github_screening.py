@@ -401,7 +401,7 @@ class ScreeningTests(unittest.TestCase):
                 (feature_commits(), None), ([], None),
             ]
             status = main(["--repo", "bad/repo", "--repo", "example/project",
-                           "--output", directory])
+                           "--output", directory, "--transport", "rest"])
             report = json.loads((Path(directory) / "report.json").read_text())
             self.assertEqual(status, 1)
             self.assertFalse(report["run_complete"])
@@ -419,7 +419,8 @@ class ScreeningTests(unittest.TestCase):
                 (repository(), None), (feature_commits(), None),
                 ([item(n) for n in range(1, 6)], None),
             ]
-            self.assertEqual(main(["--repo", "example/project", "--output", directory]), 0)
+            self.assertEqual(main(["--repo", "example/project", "--output", directory,
+                                   "--transport", "rest"]), 0)
             report = json.loads((Path(directory) / "report.json").read_text())
             self.assertTrue(report["run_complete"])
             self.assertEqual(report["feature_window_months"], 12)
@@ -443,10 +444,51 @@ class ScreeningTests(unittest.TestCase):
                 ([item(n) for n in range(1, 6)], None),
             ]
             self.assertEqual(main(["--repo", "example/project", "--outcome-months", "6",
-                                   "--output", directory]), 0)
+                                   "--output", directory, "--transport", "rest"]), 0)
             report = json.loads((Path(directory) / "report.json").read_text())
             self.assertEqual(report["label_window_months"], 6)
             self.assertEqual(report["outcome_end"], "2025-05-01T00:00:00+00:00")
+
+    def test_cli_prefers_graphql_and_saves_pages_for_the_collector(self):
+        with tempfile.TemporaryDirectory() as directory, \
+                patch.dict("os.environ", {"GITHUB_TOKEN": "test-token"}), \
+                patch("github_screening.GitHub") as rest, \
+                patch("github_graphql_screening.GraphQLScreeningClient") as graphql, \
+                contextlib.redirect_stdout(io.StringIO()):
+            output = Path(directory)
+            rest.return_value.raw_dir = output
+            rest.return_value.calls = 0
+            client = graphql.return_value
+            client.calls = 4
+            client.graphql_points = 5
+            client.repository.return_value = repository()
+            client.feature_activity.return_value = {
+                "feature_human_commits": 31, "feature_human_contributors": 2,
+                "feature_commit_history_complete": True,
+            }
+            client.outcome_requests.return_value = {n: item(n) for n in range(1, 6)}
+            self.assertEqual(main(["--repo", "example/project", "--output", directory]), 0)
+            rest.return_value.get.assert_not_called()
+            report = json.loads((output / "report.json").read_text(encoding="utf-8"))
+            self.assertEqual(report["eligibility_transport"], "graphql")
+            self.assertEqual(report["rest_calls"], 0)
+            self.assertEqual(report["graphql_points"], 5)
+            self.assertEqual(report["api_calls"], 4)
+            self.assertEqual(report["results"][0]["eligible_requests"], 5)
+            cached = output / "example__project"
+            self.assertTrue((cached / "repo.json").is_file())
+            self.assertEqual(len(json.loads((cached / "issues_1.json").read_text(encoding="utf-8"))), 5)
+
+    def test_cli_rejects_reusing_output_with_existing_report(self):
+        with tempfile.TemporaryDirectory() as directory, \
+                patch.dict("os.environ", {"GITHUB_TOKEN": "test-token"}), \
+                patch("github_screening.GitHub") as github, \
+                contextlib.redirect_stderr(io.StringIO()):
+            (Path(directory) / "report.json").write_text("{}", encoding="utf-8")
+            with self.assertRaises(SystemExit) as result:
+                main(["--repo", "example/project", "--output", directory])
+            self.assertEqual(result.exception.code, 2)
+            github.assert_not_called()
 
     def test_cli_rejects_mixed_plan_horizon_or_midmonth_cutoff_before_network(self):
         with patch("github_screening.GitHub") as github, \

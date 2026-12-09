@@ -36,6 +36,8 @@ python .\test\github-extract.py --target 10 --limit 50 --outcome-months 6
 python -m unittest discover -s .\test -p "test_*.py"
 ```
 
+Screening defaults to GraphQL for repository metadata, default-branch commits, and the date-bounded outcome request cohort. Candidate discovery uses REST search. Use `--transport rest` for the original REST screening path. Screening still writes the same `repo.json`, `commits_*.json`, and `issues_*.json` layout for the collector. Use a fresh output directory for each screening run. The report lists REST requests, GraphQL requests, and GraphQL points separately.
+
 The scripts read `GITHUB_TOKEN` from the process environment first, then the
 repository-root `.env`, then `test\.env` as a fallback. File lookup is relative
 to the scripts, not the current working directory. Quoted values are supported;
