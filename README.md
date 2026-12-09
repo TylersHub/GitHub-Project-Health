@@ -48,6 +48,7 @@ analyst_cleaned_250/   feature, label, and audit CSVs for the local ML workflow
 test/
   github_pipeline.py   resumable cached collection, Postgres loading, SQL exports
 .env.example       copy to .env and fill in (never commit .env)
+Dockerfile, docker-compose.yml, docker/   reproducible environment and local warehouse (docs/docker.md)
 ```
 
 ## Getting started

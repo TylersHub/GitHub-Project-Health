@@ -1,0 +1,36 @@
+# GitHub Project Health local environment. See docs/docker.md.
+#
+#   app        Python 3.12 + Node.js 22 with every pinned dependency.
+#   warehouse  Local Postgres 16 with migrations 001 onward applied:
+#              the same warehouse schema as the hosted Supabase project.
+
+services:
+  app:
+    build: .
+    env_file:
+      - path: .env
+        required: false
+    volumes:
+      - ./ml/outputs:/app/ml/outputs
+
+  warehouse:
+    image: postgres:16
+    environment:
+      POSTGRES_DB: ghph
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${LOCAL_WAREHOUSE_PASSWORD:-local-only}
+    ports:
+      - "127.0.0.1:5433:5432"
+    volumes:
+      - ./docker/initdb:/docker-entrypoint-initdb.d:ro
+      - ./db/migrations:/migrations:ro
+      - ./db/verify.sql:/verify.sql:ro
+      - warehouse-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d ghph"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+volumes:
+  warehouse-data:
