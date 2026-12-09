@@ -9,17 +9,33 @@ These models predict the exported `maintenance_neglected` label. A repository is
 3. Scored the original 200 repositories in four folds. Each one was scored by a model that had not seen its row. The 50 outcome-selected repositories were used for training only.
 4. Refit on all 250 development rows and saved each model with its preprocessing. Checked the saved models against their pre-save scores.
 
-## Run locally
+## Install the Python packages
 
-With Python 3.11 in a virtual environment, run from the repository root:
+Open PowerShell in the `GitHub-Project-Health` folder. You should see both `ml/` and `analyst_cleaned_250/` there. Run these commands once:
 
-```text
-python -m pip install -r ml/requirements.txt
-python -m unittest ml.test_train
-python ml/train.py
+```powershell
+py -3.11 --version
+py -3.11 -m venv .\ml\.venv
+.\ml\.venv\Scripts\python.exe -m pip install -r .\ml\requirements.txt
 ```
 
-Each run writes to `ml/outputs/<run_id>/`:
+If the first command reports that Python 3.11 is missing, install Python 3.11 for Windows and open a new PowerShell window. The packages go into `ml/.venv/`, a virtual environment for this project. The commands below use that environment directly, so there is no activation step.
+
+## Train the models
+
+From the same repository folder, run:
+
+```powershell
+.\ml\.venv\Scripts\python.exe .\ml\train.py
+```
+
+To run the six offline tests:
+
+```powershell
+.\ml\.venv\Scripts\python.exe -m unittest -v ml.test_train
+```
+
+Training prints the path to a new folder under `ml/outputs/`. See [Model results](RESULTS.md) for the comparison from the first run. Each run folder contains:
 
 - `predictions.csv` has 600 development scores. Join labels or display names on `repo_id`.
 - `splits.csv` records the scoring fold and cohort for each repository.
