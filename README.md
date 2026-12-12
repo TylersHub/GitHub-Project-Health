@@ -51,6 +51,7 @@ test/
 Dockerfile, docker-compose.yml, docker/   reproducible environment and local warehouse (docs/docker.md)
 pipeline/          one-command pipeline runner and health watchlist (docs/pipeline.md)
 .github/workflows/ CI on every push; weekly health watch
+web/               web front end: FastAPI + React (docs/web.md)
 db/tableau/        live Tableau custom SQL; db/seed/ loads model results (docs/tableau_live.md)
 ```
 
@@ -60,7 +61,7 @@ For the machine learning component, start with the [ML guide](ml/README.md) or o
 
 To check a single GitHub repository by name or URL, follow the [repository health command guide](ml/REPO_HEALTH.md). For the class presentation, follow the [demo runbook](docs/demo_runbook.md).
 
-The whole pipeline runs with one command and on GitHub Actions: see [automated pipeline](docs/pipeline.md). Tableau connects live to the warehouse: see [Tableau live connection](docs/tableau_live.md). Workflow, data model and use case diagrams are in [docs/diagrams.md](docs/diagrams.md). The Model A versus Model B significance test is `python -m ml.ab_test`.
+The whole pipeline runs with one command and on GitHub Actions: see [automated pipeline](docs/pipeline.md). The web front end runs in Docker at http://localhost:8000: see [web front end](docs/web.md). The warehouse schema is in second normal form: see [normalization](docs/normalization.md). Optional steps to connect Tableau live to the warehouse are in [Tableau live connection](docs/tableau_live.md). The recording checklist for the final demo is [docs/demo_recording.md](docs/demo_recording.md). Workflow, data model and use case diagrams are in [docs/diagrams.md](docs/diagrams.md). The Model A versus Model B significance test is `python -m ml.ab_test`.
 
 1. Get the database passwords and pooler host from Zihad (privately).
 2. Copy `.env.example` to `.env` and fill it in.
