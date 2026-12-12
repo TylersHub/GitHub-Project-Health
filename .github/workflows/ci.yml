@@ -29,6 +29,7 @@ jobs:
           cache-dependency-path: |
             ml/requirements.txt
             test/requirements.txt
+            web/requirements.txt
 
       - uses: actions/setup-node@v4
         with:
@@ -37,11 +38,17 @@ jobs:
           cache-dependency-path: db/package-lock.json
 
       - name: Install Python packages
-        run: pip install -r ml/requirements.txt
+        run: pip install -r ml/requirements.txt -r web/requirements.txt
 
       - name: Install database test packages
         working-directory: db
         run: npm ci --ignore-scripts --no-audit --no-fund
+
+      - name: Build the web front end
+        working-directory: web/frontend
+        run: |
+          npm ci --no-audit --no-fund
+          npm run build
 
       - name: Test, train and compare models
         run: python -m pipeline.run --stages tests,train,abtest --source csv

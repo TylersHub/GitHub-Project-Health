@@ -1,0 +1,336 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GitHub Project Health</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700&family=Public+Sans:wght@400;600&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --paper: #F4F6F9;
+    --surface: #FFFFFF;
+    --ink: #13203A;
+    --muted: #5C6B84;
+    --rule: #D5DCE6;
+    --answered: #1F7A55;
+    --waiting: #B4386B;
+    --focus: #2563C9;
+    --display: "Bricolage Grotesque", "Avenir Next", "Segoe UI", sans-serif;
+    --body: "Public Sans", "Helvetica Neue", Arial, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  html { background: var(--paper); color: var(--ink); }
+  body { margin: 0; font: 17px/1.55 var(--body); }
+  main { max-width: 820px; margin: 0 auto; padding: 40px 28px 96px; }
+  a { color: var(--focus); }
+  :focus-visible { outline: 3px solid var(--focus); outline-offset: 3px; border-radius: 4px; }
+  .masthead { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 72px; font-size: 15px; color: var(--muted); }
+  .masthead strong { color: var(--ink); font-family: var(--display); font-size: 19px; }
+  .status-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--answered); margin-right: 6px; vertical-align: 1px; }
+  .status-dot.off { background: var(--waiting); }
+
+  /* The question is the interface. */
+  form.ask { font-family: var(--display); font-weight: 700; font-size: clamp(34px, 6vw, 60px); line-height: 1.08; letter-spacing: -0.02em; margin: 0; }
+  form.ask label { display: block; }
+  .repo-field { display: inline-flex; align-items: baseline; max-width: 100%; }
+  form.ask input {
+    font: inherit; color: var(--focus); background: transparent; border: 0; border-bottom: 4px solid var(--ink);
+    padding: 0 4px; width: 11.5ch; min-width: 6ch; max-width: 100%;
+  }
+  form.ask input::placeholder { color: #A9B4C4; }
+  form.ask input:focus { outline: none; border-bottom-color: var(--focus); }
+  .ask-row { display: flex; flex-wrap: wrap; gap: 14px 22px; align-items: center; margin-top: 30px; font: 15px/1.4 var(--body); letter-spacing: 0; }
+  button.check { font: 600 17px var(--body); color: #fff; background: var(--ink); border: 0; border-radius: 999px; padding: 13px 26px; cursor: pointer; }
+  button.check:hover { background: #22345A; }
+  button.check:disabled { background: var(--muted); cursor: progress; }
+  .examples { color: var(--muted); }
+  .examples button { font: inherit; color: var(--focus); background: none; border: 0; padding: 0; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
+  .hint { margin: 18px 0 0; font-size: 15px; color: var(--muted); max-width: 62ch; }
+  .error { color: var(--waiting); font-weight: 600; }
+
+  section { margin-top: 64px; }
+  h2 { font: 700 30px/1.15 var(--display); letter-spacing: -0.01em; margin: 0 0 6px; }
+  h3 { font: 600 17px/1.3 var(--body); margin: 0 0 14px; }
+  .meta { color: var(--muted); font-size: 15px; margin: 0 0 28px; }
+
+  /* Running state */
+  .running { border-left: 4px solid var(--focus); padding: 6px 0 6px 20px; }
+  .running p { margin: 0 0 6px; }
+  .track-indeterminate { height: 4px; background: var(--rule); border-radius: 2px; overflow: hidden; margin-top: 14px; max-width: 420px; }
+  .track-indeterminate span { display: block; height: 100%; width: 35%; background: var(--focus); border-radius: 2px; animation: slide 1.6s ease-in-out infinite; }
+  @keyframes slide { from { transform: translateX(-100%); } to { transform: translateX(300%); } }
+  @media (prefers-reduced-motion: reduce) { .track-indeterminate span { animation: none; width: 100%; opacity: .4; } }
+
+  /* Result */
+  .verdict { font: 700 clamp(24px, 3.6vw, 34px)/1.2 var(--display); margin: 0 0 18px; max-width: 26ch; }
+  .verdict.waiting { color: var(--waiting); }
+  .verdict.answered { color: var(--answered); }
+  .split { display: flex; height: 18px; border-radius: 9px; overflow: hidden; background: var(--rule); max-width: 620px; }
+  .split .a { background: var(--answered); }
+  .split .w { background: var(--waiting); }
+  .split-legend { display: flex; gap: 22px; font-size: 14px; color: var(--muted); margin-top: 8px; }
+  .key { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 6px; }
+
+  .scores { display: grid; gap: 18px; max-width: 620px; }
+  .score-row { display: grid; grid-template-columns: 92px 1fr 56px; gap: 14px; align-items: center; }
+  .score-row .name { font-weight: 600; }
+  .score-track { position: relative; height: 10px; background: var(--rule); border-radius: 5px; }
+  .score-fill { position: absolute; inset: 0 auto 0 0; border-radius: 5px; background: var(--ink); }
+  .score-fill.flag { background: var(--waiting); }
+  .flagline { position: absolute; top: -7px; bottom: -7px; width: 2px; background: var(--ink); }
+  .score-value { font-variant-numeric: tabular-nums; text-align: right; }
+  .note { font-size: 14px; color: var(--muted); max-width: 62ch; margin-top: 16px; }
+
+  .strip-wrap { background: var(--surface); border: 1px solid var(--rule); border-radius: 14px; padding: 22px 22px 14px; }
+  svg.strip { width: 100%; height: auto; display: block; overflow: visible; }
+  .strip-axis { font-size: 12px; fill: var(--muted); }
+
+  table { border-collapse: collapse; width: 100%; max-width: 620px; font-size: 15px; font-variant-numeric: tabular-nums; }
+  th, td { text-align: left; padding: 9px 0; border-bottom: 1px solid var(--rule); }
+  th { font-weight: 400; color: var(--muted); }
+  td.num, th.num { text-align: right; }
+  .models td:first-child { font-weight: 600; }
+
+  details { margin-top: 18px; }
+  summary { cursor: pointer; color: var(--focus); }
+  pre { white-space: pre-wrap; font-size: 12px; background: var(--surface); border: 1px solid var(--rule); border-radius: 8px; padding: 14px; max-height: 320px; overflow: auto; }
+  footer { margin-top: 88px; font-size: 14px; color: var(--muted); max-width: 64ch; }
+
+  @media (max-width: 560px) {
+    main { padding: 28px 18px 72px; }
+    .masthead { margin-bottom: 44px; }
+    .score-row { grid-template-columns: 72px 1fr 48px; }
+  }
+</style>
+</head>
+<body>
+<main>
+  <header class="masthead">
+    <strong>GitHub Project Health</strong>
+    <span id="server-status">Connecting to the checker</span>
+  </header>
+
+  <form class="ask" id="ask" novalidate>
+    <label for="repo">Is anyone still answering at
+      <span class="repo-field"><input id="repo" name="repo" type="text" autocomplete="off" spellcheck="false"
+        placeholder="owner/repo" aria-describedby="hint">?</span></label>
+    <div class="ask-row">
+      <button class="check" id="check" type="submit">Check this repository</button>
+      <span class="examples">Try
+        <button type="button" data-repo="pydantic/pydantic-settings">pydantic/pydantic-settings</button> or
+        <button type="button" data-repo="pytest-dev/pytest-xdist">pytest-dev/pytest-xdist</button></span>
+    </div>
+    <p class="hint" id="hint">Pulls the repository's last 20 months from GitHub, measures it with the same rules as our
+      250-repository study, and scores it with Model A and Model B. Usually 1 to 5 minutes.</p>
+    <p class="hint error" id="form-error" role="alert" hidden></p>
+  </form>
+
+  <section id="progress" hidden aria-live="polite"></section>
+  <section id="result" hidden></section>
+
+  <section id="study">
+    <h2>How the models did in the study</h2>
+    <p class="meta">Out-of-fold results on the 200 randomly sampled repositories, 4 of them neglected. Accuracy rewards
+      guessing "healthy", so read recall and ROC AUC.</p>
+    <table class="models" id="models"><tr><td>Loading results</td></tr></table>
+  </section>
+
+  <footer>Scores rank risk; they are not probabilities, and performance on new repositories is unverified. Data: GitHub API.
+    Models: scikit-learn logistic regression trained on 12 months of activity before Nov 1, 2024.</footer>
+</main>
+
+<script>
+const $ = (id) => document.getElementById(id);
+let study = null;
+let pollTimer = null;
+
+const pct = (v) => v == null || v === "" ? "n/a" : `${Math.round(Number(v) * 100)}%`;
+const fixed = (v, d = 2) => v == null || v === "" ? "n/a" : Number(v).toFixed(d);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+
+function sizeInput() {
+  const input = $("repo");
+  input.style.width = `${Math.max(11.5, input.value.length + 1)}ch`;
+}
+
+async function loadStatus() {
+  try {
+    const r = await fetch("/api/health");
+    const s = await r.json();
+    $("server-status").innerHTML = `<span class="status-dot${s.github_token ? "" : " off"}"></span>` +
+      (s.github_token ? "Checker ready" : "Checker ready, no GitHub token set");
+  } catch { $("server-status").innerHTML = '<span class="status-dot off"></span>Checker offline'; }
+}
+
+async function loadStudy() {
+  const r = await fetch("/api/study");
+  study = await r.json();
+  const m = study.models;
+  if (!m) { $("models").innerHTML = "<tr><td>No training run yet. It is created with the first check.</td></tr>"; return; }
+  const names = { dummy: "Baseline", model_a: "Model A", model_b: "Model B" };
+  $("models").innerHTML = `<tr><th>Model</th><th class="num">Accuracy</th><th class="num">Recall</th>
+    <th class="num">Precision</th><th class="num">ROC AUC</th></tr>` +
+    Object.entries(names).filter(([k]) => m[k]).map(([k, label]) =>
+      `<tr><td>${label}</td><td class="num">${pct(m[k].accuracy)}</td><td class="num">${pct(m[k].recall)}</td>
+       <td class="num">${pct(m[k].precision)}</td><td class="num">${fixed(m[k].roc_auc, 3)}</td></tr>`).join("");
+}
+
+function showError(message) {
+  $("form-error").textContent = message;
+  $("form-error").hidden = !message;
+}
+
+async function startCheck(repository) {
+  showError("");
+  $("result").hidden = true;
+  $("check").disabled = true;
+  try {
+    const r = await fetch("/api/checks", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ repository }) });
+    const body = await r.json();
+    if (!r.ok) {
+      const detail = Array.isArray(body.detail) ? body.detail[0].msg.replace(/^Value error, /, "") : body.detail;
+      throw new Error(detail || "The check could not start.");
+    }
+    history.replaceState(null, "", `#${body.repository}`);
+    follow(body.id);
+  } catch (error) {
+    showError(error.message);
+    $("check").disabled = false;
+  }
+}
+
+function follow(id) {
+  clearTimeout(pollTimer);
+  const tick = async () => {
+    const r = await fetch(`/api/checks/${id}`);
+    const job = await r.json();
+    if (job.status === "done") { $("progress").hidden = true; $("check").disabled = false; renderResult(job.result); return; }
+    if (job.status === "failed") {
+      $("progress").hidden = true; $("check").disabled = false;
+      showError(`The check for ${job.repository} stopped: ${job.error}`); return;
+    }
+    renderProgress(job);
+    pollTimer = setTimeout(tick, 2000);
+  };
+  tick();
+}
+
+function renderProgress(job) {
+  const s = Math.round(job.elapsed_seconds);
+  const clock = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+  $("progress").hidden = false;
+  $("progress").innerHTML = `<div class="running">
+    <p><strong>Checking ${esc(job.repository)}</strong>, ${clock} so far</p>
+    <p class="meta" style="margin:0">${esc(job.progress || "Downloading commits, issues, pull requests and reviews from GitHub.")}</p>
+    <div class="track-indeterminate"><span></span></div></div>`;
+}
+
+function renderResult(report) {
+  const h = report.health || {};
+  const model = report.model || {};
+  const metrics = report.metrics || {};
+  const eligible = h.eligible_requests, neglected = h.neglected_requests;
+  const answered = eligible != null ? eligible - neglected : null;
+  const tone = h.status === "neglect_observed" ? "waiting" : h.status === "below_neglect_threshold" ? "answered" : "";
+
+  let verdict = h.label || "No result";
+  if (eligible) verdict = `${neglected} of ${eligible} requests in the last eight months went unanswered.`;
+  else if (h.reason) verdict = h.reason;
+
+  let html = `<h2><a href="${esc(report.url)}" target="_blank" rel="noopener">${esc(report.repository)}</a></h2>
+    <p class="meta">${esc(report.language || "Unknown language")}, ${Number(report.current_stars || 0).toLocaleString()} stars,
+      measured up to ${esc(report.cutoff)}. ${esc(h.label || "")}.</p>
+    <p class="verdict ${tone}">${esc(verdict)}</p>`;
+
+  if (eligible) {
+    html += `<div class="split" role="img" aria-label="${answered} answered, ${neglected} unanswered">
+        <div class="a" style="width:${100 * answered / eligible}%"></div><div class="w" style="width:${100 * neglected / eligible}%"></div></div>
+      <div class="split-legend"><span><i class="key" style="background:var(--answered)"></i>${answered} answered by a person</span>
+        <span><i class="key" style="background:var(--waiting)"></i>${neglected} no reply in 30 days, still open at 90</span></div>
+      <p class="note">The study calls a repository neglected when at least ${h.neglect_threshold_percent}% of at least
+        ${h.minimum_eligible_requests} requests go this way.</p>`;
+  }
+
+  html += `<section><h3>Risk score from the models</h3>`;
+  if (model.status === "exploratory") {
+    const t = model.decision_threshold;
+    html += `<div class="scores">` + ["model_a", "model_b"].filter((k) => model.scores[k]).map((k) => {
+      const sc = model.scores[k];
+      return `<div class="score-row"><span class="name">${k === "model_a" ? "Model A" : "Model B"}</span>
+        <div class="score-track" role="img" aria-label="score ${fixed(sc.score)} against flag line ${t}">
+          <div class="score-fill${sc.flagged ? " flag" : ""}" style="width:${100 * sc.score}%"></div>
+          <div class="flagline" style="left:calc(${100 * t}% - 1px)" title="Flag line ${t}"></div></div>
+        <span class="score-value">${fixed(sc.score)}</span></div>`;
+    }).join("") + `</div>
+      <p class="note">The black tick is the flag line at ${t}. A score past it would put this repository on the review shortlist.
+        ${model.previously_seen_repo ? "This repository was in the study sample." : "This repository was not in the study sample."}</p>`;
+  } else {
+    const reasons = (model.reasons || []).map(esc).join("; ");
+    html += `<p class="note">No model score: ${reasons || "the models need 12 months of history to score a repository."}</p>`;
+  }
+  html += `</section>`;
+
+  if (study && metrics.issue_no_response_30d_fraction != null) {
+    html += `<section><h3>Next to the 250 study repositories</h3><div class="strip-wrap">${strip(metrics, report.repository)}</div>
+      <p class="note">Each dot is a study repository, placed by the share of its issues with no reply within 30 days during the
+        12 months before its cutoff. Berry dots ended up neglected.</p></section>`;
+  }
+
+  if (Object.keys(metrics).length) {
+    const rows = [
+      ["Issues with no reply in 30 days", pct(metrics.issue_no_response_30d_fraction)],
+      ["Days since the last code change", fixed(metrics.days_since_last_commit, 0)],
+      ["People who committed code", fixed(metrics.human_contributors, 0)],
+      ["Code changes by people", fixed(metrics.human_commits, 0)],
+      ["Open issues", fixed(metrics.open_issues, 0)],
+      ["Share of commits by the top contributor", pct(metrics.top_contributor_share)],
+      ["Bus factor (people behind 80% of commits)", fixed(metrics.bf80, 0)],
+    ];
+    html += `<section><h3>What we measured, last 12 months</h3><table>${rows.map(([k, v]) =>
+      `<tr><th>${k}</th><td class="num">${v}</td></tr>`).join("")}</table>
+      <details><summary>Full report</summary><pre>${esc(JSON.stringify(report, null, 2))}</pre></details></section>`;
+  }
+
+  $("result").innerHTML = html;
+  $("result").hidden = false;
+  $("result").scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+}
+
+function strip(metrics, name) {
+  const W = 720, H = 120, pad = 18, x = (v) => pad + v * (W - 2 * pad);
+  let seed = 7; const rand = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  const dots = study.repositories.filter((r) => r.unanswered != null).map((r) =>
+    `<circle cx="${x(r.unanswered).toFixed(1)}" cy="${(28 + rand() * 54).toFixed(1)}" r="${r.neglected ? 5 : 4}"
+      fill="${r.neglected ? "var(--waiting)" : "#9AA8BC"}" fill-opacity="${r.neglected ? 0.95 : 0.55}"><title>${esc(r.repository)}</title></circle>`).join("");
+  const v = Number(metrics.issue_no_response_30d_fraction), cx = x(v);
+  const anchor = v > 0.75 ? "end" : v < 0.25 ? "start" : "middle";
+  return `<svg class="strip" viewBox="0 0 ${W} ${H + 20}" role="img" aria-label="${esc(name)} at ${pct(v)} among 250 study repositories">
+    <line x1="${pad}" x2="${W - pad}" y1="${H - 12}" y2="${H - 12}" stroke="var(--rule)"/>
+    ${dots}
+    <line x1="${cx}" x2="${cx}" y1="14" y2="${H - 12}" stroke="var(--ink)" stroke-width="2"/>
+    <circle cx="${cx}" cy="55" r="9" fill="var(--focus)" stroke="#fff" stroke-width="3"/>
+    <text x="${cx}" y="8" text-anchor="${anchor}" font-size="13" font-weight="600" fill="var(--ink)">${esc(name)}, ${pct(v)}</text>
+    <text class="strip-axis" x="${pad}" y="${H + 8}">0% unanswered</text>
+    <text class="strip-axis" x="${W - pad}" y="${H + 8}" text-anchor="end">100% unanswered</text></svg>`;
+}
+
+$("ask").addEventListener("submit", (event) => {
+  event.preventDefault();
+  const value = $("repo").value.trim();
+  if (!value) { showError("Enter a repository as owner/repo."); $("repo").focus(); return; }
+  startCheck(value);
+});
+$("repo").addEventListener("input", sizeInput);
+document.querySelectorAll("[data-repo]").forEach((b) => b.addEventListener("click", () => {
+  $("repo").value = b.dataset.repo; sizeInput(); startCheck(b.dataset.repo);
+}));
+if (location.hash.length > 1) { $("repo").value = decodeURIComponent(location.hash.slice(1)); sizeInput(); }
+
+loadStatus();
+loadStudy();
+</script>
+</body>
+</html>

@@ -6,3 +6,6 @@ db/node_modules/
 /ml/.venv/
 /ml/outputs/
 /pipeline/runs/
+web/frontend/node_modules/
+web/frontend/dist/
+web/frontend/*.tsbuildinfo

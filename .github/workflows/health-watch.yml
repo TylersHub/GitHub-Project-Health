@@ -36,6 +36,7 @@ jobs:
           cache-dependency-path: |
             ml/requirements.txt
             test/requirements.txt
+            web/requirements.txt
 
       - uses: actions/setup-node@v4
         with:
@@ -45,7 +46,7 @@ jobs:
 
       - name: Install packages
         run: |
-          pip install -r ml/requirements.txt
+          pip install -r ml/requirements.txt -r web/requirements.txt
           cd db && npm ci --ignore-scripts --no-audit --no-fund
 
       - name: Run pipeline

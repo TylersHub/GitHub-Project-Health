@@ -10,3 +10,6 @@ ml/.venv/
 ml/outputs/
 .git/
 .vscode/
+web/frontend/node_modules/
+web/frontend/dist/
+pipeline/runs/

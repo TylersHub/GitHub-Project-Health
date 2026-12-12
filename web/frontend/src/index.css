@@ -1,0 +1,36 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    --paper: 244 247 251;
+    --surface: 255 255 255;
+    --ink: 14 26 49;
+    --muted: 90 106 134;
+    --rule: 214 222 234;
+    --brand: 21 118 188;
+    --answered: 23 136 90;
+    --waiting: 194 54 111;
+    --focus: 21 118 188;
+  }
+  .dark {
+    --paper: 11 20 38;
+    --surface: 19 33 61;
+    --ink: 243 246 251;
+    --muted: 154 170 196;
+    --rule: 38 54 90;
+    --brand: 92 196 255;
+    --answered: 60 203 127;
+    --waiting: 240 112 158;
+    --focus: 92 196 255;
+  }
+  html { color-scheme: light; }
+  html.dark { color-scheme: dark; }
+  body { font-size: 17px; line-height: 1.55; }
+  :focus-visible { outline: 3px solid rgb(var(--focus)); outline-offset: 3px; border-radius: 6px; }
+  .tabular { font-variant-numeric: tabular-nums; }
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; }
+  }
+}
