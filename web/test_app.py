@@ -122,6 +122,20 @@ class WebAppTest(unittest.TestCase):
         job = wait_for(self.client, self.client.post("/api/checks", json={"repository": "octo/flaky"}).json()["id"])
         self.assertEqual(job["status"], "done", job.get("error"))
 
+    def test_streaming_check_returns_progress_then_result(self):
+        with self.client.stream("POST", "/api/check", json={"repository": "octo/demo"}) as response:
+            self.assertEqual(response.status_code, 200)
+            events = [json.loads(line) for line in response.iter_lines() if line]
+        self.assertEqual(events[0]["type"], "progress")
+        self.assertEqual(events[-1]["type"], "result")
+        self.assertEqual(events[-1]["report"]["model"]["scores"]["model_a"]["score"], 0.12)
+
+    def test_streaming_check_reports_failures(self):
+        with self.client.stream("POST", "/api/check", json={"repository": "octo/broken"}) as response:
+            events = [json.loads(line) for line in response.iter_lines() if line]
+        self.assertEqual(events[-1]["type"], "error")
+        self.assertIn("HTTP 404", events[-1]["message"])
+
     def test_rejects_bad_repository_names(self):
         for bad in ("", "not a repo", "octo/../etc", "http://github.com/a/b", "a/b; rm -rf /"):
             response = self.client.post("/api/checks", json={"repository": bad})

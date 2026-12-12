@@ -20,6 +20,7 @@ export function StudyExplorer({ repos }: { repos: StudyRepo[] }) {
   const [onlyNeglected, setOnlyNeglected] = useState(false);
   const [sort, setSort] = useState<{ key: Key; desc: boolean }>({ key: "model_b", desc: true });
   const [selected, setSelected] = useState<StudyRepo | null>(null);
+  const [limit, setLimit] = useState(15);
 
   const rows = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -81,7 +82,7 @@ export function StudyExplorer({ repos }: { repos: StudyRepo[] }) {
             </tr>
           </thead>
           <tbody>
-            {rows.slice(0, 100).map((r) => (
+            {rows.slice(0, limit).map((r) => (
               <tr key={r.repository} onClick={() => setSelected(r)}
                 className={cn("cursor-pointer border-b border-rule/60 last:border-0 hover:bg-rule/30", selected?.repository === r.repository && "bg-focus/10")}>
                 {COLUMNS.map((c) => (
@@ -98,7 +99,12 @@ export function StudyExplorer({ repos }: { repos: StudyRepo[] }) {
             ))}
           </tbody>
         </table>
-        {rows.length > 100 && <p className="px-4 py-3 text-[14px] text-muted">Showing the first 100. Search to narrow it down.</p>}
+        {rows.length > limit && (
+          <button type="button" onClick={() => setLimit((n) => n + 50)}
+            className="w-full px-4 py-3.5 text-[14px] font-medium text-brand hover:bg-rule/30">
+            Show more ({rows.length - limit} left)
+          </button>
+        )}
       </div>
     </div>
   );

@@ -24,7 +24,7 @@ from collections import deque
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, field_validator
 
@@ -93,9 +93,9 @@ class CheckRequest(BaseModel):
 PERMANENT_ERRORS = ("HTTP 404", "HTTP 401", "HTTP 403", "private", "not found", "Use owner/repo", "rate limit")
 
 
-def _run_check(job_id, repository, run_dir):
+def _run_check(job_ref, repository, run_dir):
     """Run the check, retrying once after a temporary failure (GitHub hiccup, network blip)."""
-    job = _jobs[job_id]
+    job = job_ref if isinstance(job_ref, dict) else _jobs[job_ref]
     _attempt(job, repository, run_dir)
     if job["status"] == "failed" and not any(m.lower() in (job["error"] or "").lower() for m in PERMANENT_ERRORS):
         job["progress"] = f"First attempt failed ({job['error']}). Retrying once."
@@ -107,6 +107,7 @@ def _run_check(job_id, repository, run_dir):
 def _attempt(job, repository, run_dir):
     job["status"] = "running"
     command = [sys.executable, "-m", "ml.health", repository, "--json", "--run-dir", str(run_dir)]
+    job.setdefault("log", deque(maxlen=40))
     try:
         process = subprocess.Popen(command, cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
         job["pid"] = process.pid
@@ -171,6 +172,54 @@ def start_check(request: CheckRequest):
         return _public(_jobs[job_id])
     threading.Thread(target=_run_check, args=(job_id, repository, run_dir), daemon=True).start()
     return _public(_jobs[job_id])
+
+
+_running = threading.BoundedSemaphore(MAX_RUNNING)
+
+
+@app.post("/api/check")
+def stream_check(request: CheckRequest):
+    """Run one check and stream its progress and result as JSON lines, in a single request.
+
+    Works on hosts that keep nothing between requests (Vercel containers). Each line is one
+    object: {"type": "progress", "text": ...}, then {"type": "result", "report": ...} or
+    {"type": "error", "message": ...}. A heartbeat line every 10 seconds keeps the connection open.
+    """
+    repository = request.repository
+    if not _running.acquire(blocking=False):
+        raise HTTPException(429, "Two checks are already running. Try again when one finishes.")
+    try:
+        run_dir = ensure_run_dir()
+    except Exception as error:
+        _running.release()
+        raise HTTPException(500, f"Could not load the trained models: {error}") from error
+
+    def events():
+        try:
+            job = {"id": "stream", "repository": repository, "status": "queued", "progress": None, "error": None,
+                   "result": None, "started": time.time(), "finished": None, "log": deque(maxlen=40)}
+            worker = threading.Thread(target=_run_check, args=(job, repository, run_dir), daemon=True)
+            worker.start()
+            sent, last_beat = None, time.time()
+            yield json.dumps({"type": "progress", "text": f"Started checking {repository}"}) + "\n"
+            while worker.is_alive():
+                worker.join(timeout=1)
+                if job.get("progress") and job["progress"] != sent:
+                    sent = job["progress"]
+                    yield json.dumps({"type": "progress", "text": sent}) + "\n"
+                    last_beat = time.time()
+                elif time.time() - last_beat > 10:
+                    yield json.dumps({"type": "heartbeat", "elapsed": round(time.time() - job["started"])}) + "\n"
+                    last_beat = time.time()
+            if job["status"] == "done":
+                yield json.dumps({"type": "result", "report": job["result"]}) + "\n"
+            else:
+                yield json.dumps({"type": "error", "message": job.get("error") or "The check stopped without a message."}) + "\n"
+        finally:
+            _running.release()
+
+    return StreamingResponse(events(), media_type="application/x-ndjson",
+                             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
 
 
 @app.get("/api/checks/{job_id}")

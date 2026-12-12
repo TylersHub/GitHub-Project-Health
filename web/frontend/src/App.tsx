@@ -1,141 +1,151 @@
 import * as Tabs from "@radix-ui/react-tabs";
-import { useCallback, useEffect, useRef, useState } from "react";
-import { api, type Job, type ServerHealth, type Study } from "@/lib/api";
+import { useEffect, useRef, useState } from "react";
+import { api, streamCheck, type HealthReport, type ServerHealth, type Study } from "@/lib/api";
 import { AskForm } from "@/components/AskForm";
 import { CheckProgress } from "@/components/CheckProgress";
 import { ResultView } from "@/components/ResultView";
 import { StudyExplorer } from "@/components/StudyExplorer";
 import { ModelResults } from "@/components/ModelResults";
 import { ThemeToggle } from "@/components/ThemeToggle";
-import { AnimatedGridPattern } from "@/components/magic/AnimatedGridPattern";
 import { cn } from "@/lib/utils";
 
-const tabClass = "relative shrink-0 whitespace-nowrap rounded-full px-4 py-2 text-[15px] font-medium text-muted transition-colors " +
-  "hover:text-ink data-[state=active]:bg-surface data-[state=active]:text-ink data-[state=active]:shadow-[inset_0_0_0_1px_rgb(var(--rule))]";
+const tabClass = "relative shrink-0 whitespace-nowrap pb-3 text-[15px] font-medium text-muted transition-colors hover:text-ink " +
+  "data-[state=active]:text-ink after:absolute after:inset-x-0 after:-bottom-px after:h-0.5 after:rounded-full after:bg-transparent " +
+  "data-[state=active]:after:bg-brand";
+
+type Check =
+  | { state: "idle" }
+  | { state: "running"; repository: string; lines: string[]; started: number }
+  | { state: "done"; report: HealthReport }
+  | { state: "failed"; repository: string; message: string };
 
 export default function App() {
   const [server, setServer] = useState<ServerHealth | null>(null);
   const [serverDown, setServerDown] = useState(false);
   const [study, setStudy] = useState<Study | null>(null);
-  const [job, setJob] = useState<Job | null>(null);
+  const [check, setCheck] = useState<Check>({ state: "idle" });
   const [error, setError] = useState("");
   const [tab, setTab] = useState("check");
-  const timer = useRef<number>();
+  const [now, setNow] = useState(Date.now());
+  const abort = useRef<AbortController>();
+  const results = useRef<HTMLDivElement>(null);
+  const reveal = () => window.setTimeout(() => results.current?.scrollIntoView({ behavior: "smooth", block: "start" }), 60);
 
   useEffect(() => {
     api.health().then(setServer).catch(() => setServerDown(true));
     api.study().then(setStudy).catch(() => setStudy(null));
-    return () => window.clearTimeout(timer.current);
+    return () => abort.current?.abort();
   }, []);
 
-  const follow = useCallback((id: string) => {
-    window.clearTimeout(timer.current);
-    const tick = async () => {
-      try {
-        const next = await api.job(id);
-        setJob(next);
-        if (next.status === "queued" || next.status === "running") timer.current = window.setTimeout(tick, 2000);
-        if (next.status === "done") api.study().then(setStudy).catch(() => undefined);
-      } catch (e) {
-        setError((e as Error).message);
-      }
-    };
-    tick();
-  }, []);
+  const busy = check.state === "running";
+  useEffect(() => {
+    if (!busy) return;
+    const id = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(id);
+  }, [busy]);
 
-  const check = async (repository: string) => {
+  const run = async (repository: string) => {
     setError("");
     setTab("check");
+    abort.current?.abort();
+    abort.current = new AbortController();
+    const started = Date.now();
+    setNow(started);
+    setCheck({ state: "running", repository, lines: [], started });
+    history.replaceState(null, "", `#${repository}`);
+    reveal();
     try {
-      const started = await api.start(repository);
-      setJob(started);
-      history.replaceState(null, "", `#${started.repository}`);
-      follow(started.id);
+      await streamCheck(repository, (event) => {
+        if (event.type === "progress")
+          setCheck((c) => (c.state === "running" ? { ...c, lines: [...c.lines, event.text] } : c));
+        if (event.type === "result") { setCheck({ state: "done", report: event.report }); reveal(); }
+        if (event.type === "error") setCheck({ state: "failed", repository, message: event.message });
+      }, abort.current.signal);
     } catch (e) {
+      if ((e as Error).name === "AbortError") return;
+      setCheck({ state: "idle" });
       setError((e as Error).message);
     }
   };
 
-  const busy = job?.status === "queued" || job?.status === "running";
   const initial = decodeURIComponent(location.hash.slice(1));
+  const status = serverDown ? "Offline" : !server ? "Connecting" : server.github_token ? "Ready" : "No GitHub token";
 
   return (
-    <>
-    <div className="relative overflow-hidden">
-      <AnimatedGridPattern className="[mask-image:radial-gradient(ellipse_70%_60%_at_50%_35%,black,transparent)]" />
-      <div aria-hidden className="pointer-events-none absolute -top-40 left-1/2 h-[480px] w-[900px] -translate-x-1/2 rounded-full bg-brand/15 blur-3xl" />
-    <main className="relative mx-auto max-w-[1040px] px-5 pb-16 pt-8 sm:px-8 sm:pt-10">
-      <header className="mb-16 flex items-center justify-between sm:mb-24">
-        <div className="flex items-center gap-2.5">
-          <svg width="28" height="28" viewBox="0 0 32 32" aria-hidden>
-            <rect width="32" height="32" rx="8" className="fill-surface stroke-rule" />
-            <circle cx="11" cy="16" r="4" className="fill-answered" />
-            <circle cx="21" cy="16" r="4" className="fill-waiting" />
-          </svg>
-          <span className="font-display text-[19px] font-bold">GitHub Project Health</span>
-        </div>
-        <div className="flex items-center gap-2 text-[14px] text-muted">
-          <span className="hidden items-center gap-2 sm:inline-flex">
-            <i className={cn("inline-block h-2 w-2 rounded-full", serverDown ? "bg-waiting" : server?.github_token ? "bg-answered" : "bg-muted")} />
-            {serverDown ? "Checker offline" : !server ? "Connecting" : server.github_token ? "Checker ready" : "Ready, no GitHub token set"}
-          </span>
-          <ThemeToggle />
-        </div>
-      </header>
+    <div className="relative min-h-screen overflow-x-hidden">
+      <div aria-hidden className="pointer-events-none absolute -top-56 left-1/2 h-[520px] w-[1100px] -translate-x-1/2 rounded-full bg-brand/10 blur-[120px]" />
 
-      <div className="max-w-[880px]">
-        <AskForm busy={busy} onCheck={check} initial={initial} />
-        {error && <p role="alert" className="mt-4 text-[15px] font-semibold text-waiting">{error}</p>}
+      <div className="relative mx-auto max-w-[960px] px-6 sm:px-10">
+        <header className="flex items-center justify-between py-7">
+          <div className="flex items-center gap-2.5">
+            <svg width="22" height="22" viewBox="0 0 32 32" aria-hidden>
+              <circle cx="11" cy="16" r="6" className="fill-answered" />
+              <circle cx="21" cy="16" r="6" className="fill-waiting mix-blend-screen" />
+            </svg>
+            <span className="text-[15px] font-semibold tracking-tight">Project Health</span>
+          </div>
+          <div className="flex items-center gap-3 text-[13px] text-muted">
+            <span className="inline-flex items-center gap-2" title="Checker status">
+              <i className={cn("h-1.5 w-1.5 rounded-full", serverDown ? "bg-waiting" : server?.github_token ? "bg-answered" : "bg-muted")} />
+              {status}
+            </span>
+            <ThemeToggle />
+          </div>
+        </header>
+
+        <section className="pb-20 pt-16 sm:pb-28 sm:pt-28">
+          <AskForm busy={busy} onCheck={run} initial={initial} />
+          {error && <p role="alert" className="mt-4 text-[15px] font-semibold text-waiting">{error}</p>}
+        </section>
+
+        <div ref={results} className="scroll-mt-6" />
+        <Tabs.Root value={tab} onValueChange={setTab}>
+          <Tabs.List aria-label="Views" className="flex gap-7 overflow-x-auto border-b border-rule/70">
+            <Tabs.Trigger value="check" className={tabClass}>Result</Tabs.Trigger>
+            <Tabs.Trigger value="study" className={tabClass}>Study repositories</Tabs.Trigger>
+            <Tabs.Trigger value="models" className={tabClass}>Model results</Tabs.Trigger>
+          </Tabs.List>
+
+          <Tabs.Content value="check" className="py-10 focus-visible:outline-none">
+            {check.state === "idle" && (
+              <p className="text-[15px] text-muted">Check a repository above and the result appears here.</p>
+            )}
+            {check.state === "running" && (
+              <CheckProgress repository={check.repository} lines={check.lines} elapsed={Math.round((now - check.started) / 1000)} />
+            )}
+            {check.state === "failed" && (
+              <div role="alert" className="max-w-[62ch] rounded-3xl border border-waiting/30 bg-waiting/5 px-7 py-6 text-[15px]">
+                <p className="font-semibold text-waiting">The check for {check.repository} stopped.</p>
+                <p className="mt-1.5 text-ink/90">{check.message}</p>
+                {/rate limit/i.test(check.message) && (
+                  <p className="mt-3 text-muted">
+                    The server needs a GitHub token. Set <code className="rounded bg-rule/60 px-1.5 py-0.5">GITHUB_TOKEN</code> in
+                    the <code className="rounded bg-rule/60 px-1.5 py-0.5">.env</code> file (Docker) or the project's environment variables (Vercel).
+                  </p>
+                )}
+              </div>
+            )}
+            {check.state === "done" && <ResultView report={check.report} studyRepos={study?.repositories ?? []} />}
+          </Tabs.Content>
+
+          <Tabs.Content value="study" className="py-10 focus-visible:outline-none">
+            {study ? <StudyExplorer repos={study.repositories} /> : <p className="text-muted">Loading the study repositories.</p>}
+          </Tabs.Content>
+
+          <Tabs.Content value="models" className="py-10 focus-visible:outline-none">
+            {study ? <ModelResults study={study} /> : <p className="text-muted">Loading model results.</p>}
+          </Tabs.Content>
+        </Tabs.Root>
+
+        <footer className="mt-16 border-t border-rule/70 py-10 text-[13px] leading-relaxed text-muted">
+          <p className="max-w-[72ch]">
+            Scores rank risk and are not probabilities. Models are logistic regressions trained on 12 months of activity before
+            November 1, 2024. CSC 46000, Team 4345. Components adapted from{" "}
+            <a className="underline underline-offset-2 hover:text-ink" href="https://github.com/magicuidesign/magicui">Magic UI</a> (MIT) and
+            the bento skill in <a className="underline underline-offset-2 hover:text-ink" href="https://github.com/bergside/awesome-design-skills">awesome-design-skills</a>.
+          </p>
+        </footer>
       </div>
-    </main>
     </div>
-
-    <main className="mx-auto max-w-[1040px] px-5 pb-24 sm:px-8">
-      <Tabs.Root value={tab} onValueChange={setTab}>
-        <Tabs.List aria-label="Views" className="-mx-5 flex gap-2 overflow-x-auto px-5 sm:mx-0 sm:px-0">
-          <Tabs.Trigger value="check" className={tabClass}>Your check</Tabs.Trigger>
-          <Tabs.Trigger value="study" className={tabClass}>The 250 study repositories</Tabs.Trigger>
-          <Tabs.Trigger value="models" className={tabClass}>How the models did</Tabs.Trigger>
-        </Tabs.List>
-
-        <Tabs.Content value="check" className="pt-8 focus-visible:outline-none">
-          {!job && (
-            <p className="max-w-[60ch] text-muted">
-              Results show here. While you wait for a check, browse the 250 repositories from the study, or see how the
-              models performed.
-            </p>
-          )}
-          {job && busy && <CheckProgress job={job} />}
-          {job?.status === "failed" && (
-            <p role="alert" className="max-w-[62ch] text-[16px]">
-              <strong className="text-waiting">The check for {job.repository} stopped.</strong> {job.error}
-              {/rate limit/i.test(job.error ?? "") && (
-                <span className="mt-2 block text-[15px] text-muted">
-                  Add <code className="rounded bg-rule/60 px-1.5 py-0.5">GITHUB_TOKEN=…</code> to the <code className="rounded bg-rule/60 px-1.5 py-0.5">.env</code> file
-                  in the project folder, then restart with <code className="rounded bg-rule/60 px-1.5 py-0.5">docker compose up -d web</code>.
-                </span>
-              )}
-            </p>
-          )}
-          {job?.status === "done" && job.result && <ResultView report={job.result} studyRepos={study?.repositories ?? []} />}
-        </Tabs.Content>
-
-        <Tabs.Content value="study" className="pt-8 focus-visible:outline-none">
-          {study ? <StudyExplorer repos={study.repositories} /> : <p className="text-muted">Loading the study repositories.</p>}
-        </Tabs.Content>
-
-        <Tabs.Content value="models" className="pt-8 focus-visible:outline-none">
-          {study ? <ModelResults study={study} /> : <p className="text-muted">Loading model results.</p>}
-        </Tabs.Content>
-      </Tabs.Root>
-
-      <footer className="mt-24 max-w-[70ch] space-y-2 text-[14px] text-muted">
-        <p>Scores rank risk; they are not probabilities, and performance on new repositories is unverified. Data from the GitHub API.
-          Models are scikit-learn logistic regressions trained on 12 months of activity before November 1, 2024. CSC 46000, Team 4345.</p>
-        <p>Interface built with components adapted from <a className="underline underline-offset-2 hover:text-ink" href="https://github.com/magicuidesign/magicui">Magic UI</a> (MIT)
-          and the bento design skill from <a className="underline underline-offset-2 hover:text-ink" href="https://github.com/bergside/awesome-design-skills">awesome-design-skills</a>.</p>
-      </footer>
-    </main>
-    </>
   );
 }

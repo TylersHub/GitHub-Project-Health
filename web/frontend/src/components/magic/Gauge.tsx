@@ -8,7 +8,7 @@ export function Gauge({ value, threshold, flagged, label }: { value: number; thr
   const tx2 = 50 + 50 * Math.cos((tickAngle * Math.PI) / 180) * 1.0, ty2 = 50 + 50 * Math.sin((tickAngle * Math.PI) / 180) * 1.0;
   return (
     <figure className="flex flex-col items-center gap-3">
-      <div className="relative h-36 w-36" role="img" aria-label={`${label}: score ${value.toFixed(2)}, flag line ${threshold}${flagged ? ", flagged" : ""}`}>
+      <div className="relative h-32 w-32" role="img" aria-label={`${label}: score ${value.toFixed(2)}, flag line ${threshold}${flagged ? ", flagged" : ""}`}>
         <svg viewBox="0 0 100 100" className="h-full w-full -rotate-0 overflow-visible">
           <circle cx="50" cy="50" r={r} fill="none" strokeWidth="9" className="stroke-rule" />
           <motion.circle cx="50" cy="50" r={r} fill="none" strokeWidth="9" strokeLinecap="round"
@@ -19,10 +19,10 @@ export function Gauge({ value, threshold, flagged, label }: { value: number; thr
         </svg>
         <div className="absolute inset-0 flex flex-col items-center justify-center">
           <span className="font-display text-[30px] font-bold tabular-nums leading-none">{value.toFixed(2)}</span>
-          <span className="mt-1 text-[12px] text-muted">{flagged ? "flagged" : "below flag line"}</span>
+          <span className="mt-1 text-[11px] text-muted">{flagged ? "flagged" : "low risk"}</span>
         </div>
       </div>
-      <figcaption className="text-[15px] font-semibold">{label}</figcaption>
+      <figcaption className="text-[14px] font-medium text-muted">{label}</figcaption>
     </figure>
   );
 }

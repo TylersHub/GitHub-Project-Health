@@ -35,6 +35,38 @@ async function json<T>(response: Response): Promise<T> {
   return body as T;
 }
 
+export type StreamEvent =
+  | { type: "progress"; text: string }
+  | { type: "heartbeat"; elapsed: number }
+  | { type: "result"; report: HealthReport }
+  | { type: "error"; message: string };
+
+/** Run one check in a single streaming request; calls onEvent for each line the server sends. */
+export async function streamCheck(repository: string, onEvent: (e: StreamEvent) => void, signal?: AbortSignal) {
+  const response = await fetch("/api/check", {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ repository }), signal,
+  });
+  if (!response.ok || !response.body) await json(response);
+  const reader = response.body!.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "", finished = false;
+  for (;;) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+    let cut;
+    while ((cut = buffer.indexOf("\n")) >= 0) {
+      const line = buffer.slice(0, cut).trim();
+      buffer = buffer.slice(cut + 1);
+      if (!line) continue;
+      const event = JSON.parse(line) as StreamEvent;
+      if (event.type === "result" || event.type === "error") finished = true;
+      onEvent(event);
+    }
+  }
+  if (!finished) onEvent({ type: "error", message: "The connection closed before the check finished. Busy repositories can take longer than the host allows; try again or use a smaller repository." });
+}
+
 export const api = {
   health: () => fetch("/api/health").then((r) => json<ServerHealth>(r)),
   study: () => fetch("/api/study").then((r) => json<Study>(r)),

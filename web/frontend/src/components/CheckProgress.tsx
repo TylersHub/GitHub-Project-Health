@@ -1,39 +1,24 @@
-// Live log panel in the style of Magic UI "Terminal" (MIT, github.com/magicuidesign/magicui).
+// Live log in the style of Magic UI "Terminal" (MIT, github.com/magicuidesign/magicui).
+// Shows only progress lines the server actually sent.
 import { motion } from "motion/react";
-import type { Job } from "@/lib/api";
 import { BorderBeam } from "@/components/magic/BorderBeam";
 
-// What the check does, in order. The server reports real progress lines; steps are never ticked off on a timer.
-const STEPS = [
-  "Download commits, issues, pull requests and reviews from GitHub",
-  "Remove bots and merge duplicate identities",
-  "Rebuild the study features with the warehouse SQL",
-  "Follow every request for 90 days to see who got an answer",
-  "Score with Model A and Model B",
-];
-
-export function CheckProgress({ job }: { job: Job }) {
-  const s = Math.round(job.elapsed_seconds);
-  const clock = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+export function CheckProgress({ repository, lines, elapsed }: { repository: string; lines: string[]; elapsed: number }) {
+  const clock = `${Math.floor(elapsed / 60)}:${String(elapsed % 60).padStart(2, "0")}`;
   return (
-    <div className="relative max-w-[720px] overflow-hidden rounded-3xl border border-rule bg-surface" aria-live="polite">
+    <div className="relative max-w-[680px] overflow-hidden rounded-3xl border border-rule/70 bg-surface/60" aria-live="polite">
       <BorderBeam size={120} duration={4} />
-      <div className="flex items-center justify-between border-b border-rule px-5 py-3">
-        <div className="flex gap-2" aria-hidden>
-          <i className="h-2.5 w-2.5 rounded-full bg-waiting/80" /><i className="h-2.5 w-2.5 rounded-full bg-brand/70" /><i className="h-2.5 w-2.5 rounded-full bg-answered/80" />
-        </div>
-        <span className="font-mono text-[13px] text-muted">checking {job.repository} · <span className="tabular-nums">{clock}</span></span>
+      <div className="flex items-center justify-between px-6 pt-5 text-[14px]">
+        <span className="font-semibold">Checking {repository}</span>
+        <span className="tabular-nums text-muted">{clock}</span>
       </div>
-      <pre className="m-0 overflow-x-auto p-5 font-mono text-[13.5px] leading-7">
+      <pre className="m-0 overflow-x-auto px-6 pb-6 pt-3 font-mono text-[13px] leading-7 text-muted">
         <code>
-          <span className="text-muted">$ </span>python -m ml.health {job.repository} --json{"\n"}
-          {STEPS.map((step, i) => (
-            <motion.span key={step} initial={{ opacity: 0, y: -4 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.3, delay: i * 0.15 }}
-              className="block text-muted">
-              <span className="text-brand">{i + 1}.</span> {step}
+          {lines.slice(-6).map((line, i, shown) => (
+            <motion.span key={`${line}-${i}`} initial={{ opacity: 0 }} animate={{ opacity: 1 }} className={i === shown.length - 1 ? "block text-ink" : "block"}>
+              {i === shown.length - 1 ? "› " : "  "}{line}
             </motion.span>
           ))}
-          <span className="block pt-2 text-ink">{job.progress ? `› ${job.progress}` : "› Working. Busy repositories take longer."}</span>
           <span className="inline-block h-4 w-2 translate-y-0.5 animate-pulse bg-brand" aria-hidden />
         </code>
       </pre>

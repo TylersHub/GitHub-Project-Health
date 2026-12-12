@@ -22,6 +22,20 @@ Stop it with `docker compose stop web`. Logs: `docker compose logs -f web`.
 
 **The GitHub token is required for live checks.** Without one, GitHub allows 60 requests an hour and a check stops with "GitHub rate limit reached". Any classic or fine grained token with public read access works; with the GitHub CLI installed, `echo "GITHUB_TOKEN=$(gh auth token)" >> .env` writes it. The header shows "Checker ready" when the token is set.
 
+## Put it online (Vercel)
+
+The same app runs as a live website on Vercel's container runtime, using `Dockerfile.vercel`. That image trains
+the models while it builds and serves on `$PORT`. Hosted containers keep nothing between requests, so the page runs
+each check in one streaming request (`POST /api/check`) instead of starting a job and polling.
+
+1. From the project folder: `npx vercel@latest deploy --prod` (the first run asks you to sign in and name the project).
+2. In the Vercel dashboard, open the project, then Settings, Environment Variables, and add `GITHUB_TOKEN` (a token
+   with no scopes is enough) for Production. Redeploy once so the container picks it up.
+3. Open the URL Vercel prints and check `pydantic/pydantic-settings`.
+
+On the free Hobby plan a request may run for 5 minutes, so the site stops a check at 4 minutes
+(`GHPH_CHECK_TIMEOUT=240`). Very busy repositories can need longer; run those with Docker on your laptop.
+
 ## How it is built
 
 | Part | Technology |
@@ -54,6 +68,11 @@ The interface draws on popular open source design repositories that publish prom
 | [react-bits](https://github.com/DavidHDev/react-bits) and [shadcn/ui](https://github.com/shadcn-ui/ui) | Component patterns: variant based buttons, badges, accessible primitives |
 
 Animations respect the reduced motion setting; the check's log lists the steps and shows only real progress lines from the server.
+
+## API used by the live site
+
+`POST /api/check` with `{"repository": "owner/repo"}` streams JSON lines: `progress`, `heartbeat`, then one
+`result` (the report) or `error`. At most two checks run at once per container.
 
 ## Develop
 

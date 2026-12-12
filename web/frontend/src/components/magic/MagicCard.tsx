@@ -6,8 +6,8 @@ export function MagicCard({ children, className, size = 260 }: { children: React
   const x = useMotionValue(-size);
   const y = useMotionValue(-size);
   const border = useMotionTemplate`linear-gradient(rgb(var(--surface)) 0 0) padding-box,
-    radial-gradient(${size}px circle at ${x}px ${y}px, rgb(var(--brand)), rgb(var(--waiting) / 0.7), rgb(var(--rule)) 100%) border-box`;
-  const glow = useMotionTemplate`radial-gradient(${size}px circle at ${x}px ${y}px, rgb(var(--brand) / 0.10), transparent 100%)`;
+    radial-gradient(${size}px circle at ${x}px ${y}px, rgb(var(--brand) / 0.8), rgb(var(--rule) / 0.7) 70%, rgb(var(--rule) / 0.7) 100%) border-box`;
+  const glow = useMotionTemplate`radial-gradient(${size}px circle at ${x}px ${y}px, rgb(var(--brand) / 0.06), transparent 100%)`;
   return (
     <motion.div style={{ background: border }}
       onPointerMove={(e) => { const r = e.currentTarget.getBoundingClientRect(); x.set(e.clientX - r.left); y.set(e.clientY - r.top); }}

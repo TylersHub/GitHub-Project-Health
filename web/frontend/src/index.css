@@ -28,7 +28,7 @@
   html { color-scheme: light; }
   html.dark { color-scheme: dark; }
   body { font-size: 17px; line-height: 1.55; }
-  :focus-visible { outline: 3px solid rgb(var(--focus)); outline-offset: 3px; border-radius: 6px; }
+  :focus-visible { outline: 2px solid rgb(var(--focus)); outline-offset: 3px; border-radius: 6px; }
   .tabular { font-variant-numeric: tabular-nums; }
   @media (prefers-reduced-motion: reduce) {
     *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; }

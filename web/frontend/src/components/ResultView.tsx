@@ -1,9 +1,8 @@
-// Result laid out as a bento grid (bento design skill, github.com/bergside/awesome-design-skills),
-// with Magic UI cards, number tickers and gauges.
-import { ExternalLink } from "lucide-react";
+// One main card, one comparison strip, details tucked away. Card styling from Magic UI (MIT);
+// the bento idea (github.com/bergside/awesome-design-skills) kept to two clear blocks.
+import { ChevronDown, ExternalLink } from "lucide-react";
 import { motion } from "motion/react";
 import type { HealthReport, StudyRepo } from "@/lib/api";
-import { Badge } from "@/components/ui/badge";
 import { MagicCard } from "@/components/magic/MagicCard";
 import { NumberTicker } from "@/components/magic/NumberTicker";
 import { Gauge } from "@/components/magic/Gauge";
@@ -12,126 +11,103 @@ import { cn, fixed, pct } from "@/lib/utils";
 
 const MODEL_NAMES: Record<string, string> = { model_a: "Model A", model_b: "Model B" };
 
-function Tile({ className, title, note, children, delay = 0 }:
-  { className?: string; title?: string; note?: React.ReactNode; children: React.ReactNode; delay?: number }) {
-  return (
-    <motion.div initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.4, delay, ease: "easeOut" }} className={className}>
-      <MagicCard className="h-full">
-        <div className="flex h-full flex-col p-6">
-          {title && <h3 className="text-[15px] font-semibold text-muted">{title}</h3>}
-          {note && <p className="mt-1 text-[13.5px] text-muted/90">{note}</p>}
-          <div className={cn("flex-1", title && "mt-4")}>{children}</div>
-        </div>
-      </MagicCard>
-    </motion.div>
-  );
-}
-
 export function ResultView({ report, studyRepos }: { report: HealthReport; studyRepos: StudyRepo[] }) {
   const h = report.health;
   const m = report.metrics ?? {};
   const eligible = h.eligible_requests ?? 0;
   const neglected = h.neglected_requests ?? 0;
   const answered = eligible - neglected;
-  const tone = h.status === "neglect_observed" ? "waiting" : h.status === "below_neglect_threshold" ? "answered" : "neutral";
+  const share = eligible ? Math.round((100 * answered) / eligible) : null;
+  const neglect = h.status === "neglect_observed";
   const scored = report.model.status === "exploratory" && report.model.scores;
 
   return (
-    <article className="space-y-6">
-      <header className="flex flex-wrap items-center gap-3">
-        <h2 className="font-display text-[30px] font-bold leading-tight">
-          <a href={report.url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-2 hover:text-brand">
-            {report.repository}<ExternalLink className="h-5 w-5" aria-label="opens on GitHub" />
-          </a>
-        </h2>
-        <Badge tone={tone}>{h.label}</Badge>
-        <span className="w-full text-[15px] text-muted">
-          {report.language ?? "Unknown language"}, {Number(report.current_stars ?? 0).toLocaleString()} stars, measured up to {report.cutoff}.
-        </span>
-      </header>
-
-      <div className="grid grid-cols-1 gap-4 md:grid-cols-6">
-        <Tile className="md:col-span-4" title="Requests in the last eight months">
-          {eligible > 0 ? (
-            <>
-              <p className={cn("font-display text-[clamp(28px,4vw,40px)] font-bold leading-tight",
-                tone === "waiting" && "text-waiting", tone === "answered" && "text-answered")}>
-                <NumberTicker value={neglected} /> of <NumberTicker value={eligible} /> went unanswered.
-              </p>
-              <div className="mt-5 flex h-4 overflow-hidden rounded-full bg-rule" role="img" aria-label={`${answered} answered, ${neglected} unanswered`}>
-                <motion.div className="bg-answered" initial={{ width: 0 }} animate={{ width: `${(100 * answered) / eligible}%` }} transition={{ duration: 0.8, delay: 0.3 }} />
-                <motion.div className="bg-waiting" initial={{ width: 0 }} animate={{ width: `${(100 * neglected) / eligible}%` }} transition={{ duration: 0.8, delay: 0.5 }} />
-              </div>
-              <div className="mt-2 flex flex-wrap gap-x-6 gap-y-1 text-[14px] text-muted">
-                <span><i className="mr-1.5 inline-block h-2.5 w-2.5 rounded-sm bg-answered" />{answered} answered by a person</span>
-                <span><i className="mr-1.5 inline-block h-2.5 w-2.5 rounded-sm bg-waiting" />{neglected} no reply in 30 days, still open at 90</span>
-              </div>
-            </>
-          ) : (
-            <p className="text-[17px]">{h.reason ?? report.reason ?? "No requests qualified for follow up yet."}</p>
-          )}
-        </Tile>
-
-        <Tile className="md:col-span-2" title="Answered by a person" delay={0.08}>
-          <p className="font-display text-[56px] font-bold leading-none text-answered">
-            {eligible > 0 ? <><NumberTicker value={Math.round((100 * answered) / eligible)} />%</> : "n/a"}
-          </p>
-          <p className="mt-3 text-[13.5px] text-muted">
-            Neglected means at least {h.neglect_threshold_percent}% of at least {h.minimum_eligible_requests} requests went unanswered.
-          </p>
-        </Tile>
-
-        <Tile className="md:col-span-3" title="Risk score from the models" note="Ranks risk on the study's scale; not a probability." delay={0.16}>
-          {scored ? (
-            <>
-              <div className="flex flex-wrap justify-around gap-6">
-                {Object.entries(report.model.scores!).map(([key, s]) => (
-                  <Gauge key={key} label={MODEL_NAMES[key] ?? key} value={s.score} threshold={report.model.decision_threshold ?? 0.5} flagged={s.flagged} />
-                ))}
-              </div>
-              <p className="mt-4 text-[13.5px] text-muted">
-                The tick marks the flag line at {report.model.decision_threshold}.{" "}
-                {report.model.previously_seen_repo ? "This repository was in the study sample." : "Not in the study sample."}
-              </p>
-            </>
-          ) : (
-            <p className="text-[15px] text-muted">
-              No model score: {(report.model.reasons ?? []).join("; ") || "the models need 12 months of activity to score a repository."}
+    <motion.article initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.45, ease: "easeOut" }} className="space-y-5">
+      <MagicCard>
+        <div className="grid gap-10 p-7 sm:p-9 lg:grid-cols-[1.4fr_1fr] lg:items-center">
+          <div>
+            <a href={report.url} target="_blank" rel="noopener noreferrer"
+              className="inline-flex items-center gap-1.5 text-[15px] font-medium text-muted hover:text-brand">
+              {report.repository}<ExternalLink className="h-3.5 w-3.5" aria-label="opens on GitHub" />
+            </a>
+            {share !== null ? (
+              <>
+                <p className="mt-4 font-display text-[clamp(56px,9vw,96px)] font-bold leading-[0.9] tracking-[-0.03em]">
+                  <span className={neglect ? "text-waiting" : "text-answered"}><NumberTicker value={share} />%</span>
+                </p>
+                <p className="mt-3 text-[19px] leading-snug">
+                  of requests got an answer from a person.{" "}
+                  <span className="text-muted">{neglected} of {eligible} went unanswered in the last eight months.</span>
+                </p>
+                <div className="mt-6 flex h-2 max-w-[440px] overflow-hidden rounded-full bg-rule" role="img" aria-label={`${answered} answered, ${neglected} unanswered`}>
+                  <motion.div className="bg-answered" initial={{ width: 0 }} animate={{ width: `${(100 * answered) / eligible}%` }} transition={{ duration: 0.8, delay: 0.3 }} />
+                  <motion.div className="bg-waiting" initial={{ width: 0 }} animate={{ width: `${(100 * neglected) / eligible}%` }} transition={{ duration: 0.8, delay: 0.5 }} />
+                </div>
+              </>
+            ) : (
+              <p className="mt-4 max-w-[36ch] font-display text-[28px] font-bold leading-tight">{h.reason ?? report.reason ?? h.label}</p>
+            )}
+            <p className={cn("mt-6 inline-flex items-center gap-2 text-[14px] font-medium", neglect ? "text-waiting" : "text-answered")}>
+              <i className={cn("h-2 w-2 rounded-full", neglect ? "bg-waiting" : "bg-answered")} />
+              {neglect ? "Maintenance neglect observed" : h.status === "below_neglect_threshold" ? "Healthy: below the neglect threshold" : h.label}
             </p>
-          )}
-        </Tile>
+          </div>
 
-        <Tile className="md:col-span-3" title="What we measured, last 12 months" delay={0.24}>
-          {Object.keys(m).length > 0 ? (
-            <dl className="tabular grid grid-cols-[1fr_auto] gap-x-4 gap-y-2.5 text-[15px]">
-              {([
-                ["Issues with no reply in 30 days", pct(m.issue_no_response_30d_fraction)],
-                ["Days since the last code change", fixed(m.days_since_last_commit, 0)],
-                ["People who committed code", fixed(m.human_contributors, 0)],
-                ["Code changes by people", fixed(m.human_commits, 0)],
-                ["Open issues", fixed(m.open_issues, 0)],
-                ["Bus factor (people behind 80% of commits)", fixed(m.bf80, 0)],
-              ] as const).map(([k, v]) => (
-                <div key={k} className="contents"><dt className="text-muted">{k}</dt><dd className="text-right font-semibold">{v}</dd></div>
-              ))}
-            </dl>
-          ) : (
-            <p className="text-[15px] text-muted">Metrics need 12 months of repository history.</p>
-          )}
-        </Tile>
+          <div className="flex flex-col items-center gap-4 lg:border-l lg:border-rule/70 lg:pl-10">
+            {scored ? (
+              <>
+                <div className="flex gap-8">
+                  {Object.entries(report.model.scores!).map(([key, s]) => (
+                    <Gauge key={key} label={MODEL_NAMES[key] ?? key} value={s.score} threshold={report.model.decision_threshold ?? 0.5} flagged={s.flagged} />
+                  ))}
+                </div>
+                <p className="text-center text-[13px] text-muted">Risk scores. The tick is the flag line at {report.model.decision_threshold}.</p>
+              </>
+            ) : (
+              <p className="max-w-[30ch] text-center text-[14px] text-muted">
+                No model score: {(report.model.reasons ?? []).join("; ") || "the models need 12 months of activity."}
+              </p>
+            )}
+          </div>
+        </div>
+      </MagicCard>
 
-        {m.issue_no_response_30d_fraction != null && studyRepos.length > 0 && (
-          <Tile className="md:col-span-6" title="Next to the 250 study repositories" delay={0.32}
-            note="Each dot is a study repository, placed by its share of issues with no reply within 30 days. Pink dots ended up neglected.">
+      {m.issue_no_response_30d_fraction != null && studyRepos.length > 0 && (
+        <MagicCard>
+          <div className="p-7 sm:p-9">
+            <p className="mb-2 text-[15px] font-medium text-muted">Among the 250 repositories we studied</p>
             <StudyStrip repos={studyRepos} highlight={Number(m.issue_no_response_30d_fraction)} label={report.repository} />
-          </Tile>
-        )}
-      </div>
+            <p className="mt-3 text-[13px] text-muted">Share of issues with no reply in 30 days. Pink dots ended up neglected.</p>
+          </div>
+        </MagicCard>
+      )}
 
-      <details>
-        <summary className="cursor-pointer text-brand">Full report as JSON</summary>
-        <pre className="mt-3 max-h-80 overflow-auto rounded-2xl border border-rule bg-surface p-4 font-mono text-[12px]">{JSON.stringify(report, null, 2)}</pre>
+      <details className="group rounded-3xl border border-rule/70 px-7 py-5 sm:px-9">
+        <summary className="flex cursor-pointer list-none items-center justify-between text-[15px] font-medium">
+          Details
+          <ChevronDown className="h-4 w-4 text-muted transition-transform group-open:rotate-180" aria-hidden />
+        </summary>
+        <dl className="tabular mt-5 grid max-w-[560px] grid-cols-[1fr_auto] gap-x-6 gap-y-2.5 text-[15px]">
+          {([
+            ["Stars", Number(report.current_stars ?? 0).toLocaleString()],
+            ["Language", report.language ?? "Unknown"],
+            ["Measured up to", report.cutoff],
+            ["Issues with no reply in 30 days", pct(m.issue_no_response_30d_fraction)],
+            ["Days since the last code change", fixed(m.days_since_last_commit, 0)],
+            ["People who committed code", fixed(m.human_contributors, 0)],
+            ["Code changes by people", fixed(m.human_commits, 0)],
+            ["Open issues", fixed(m.open_issues, 0)],
+            ["Bus factor (people behind 80% of commits)", fixed(m.bf80, 0)],
+            ["In the study sample", report.model.previously_seen_repo ? "Yes" : "No"],
+          ] as const).map(([k, v]) => (
+            <div key={k} className="contents"><dt className="text-muted">{k}</dt><dd className="text-right">{v}</dd></div>
+          ))}
+        </dl>
+        <details className="mt-5">
+          <summary className="cursor-pointer text-[14px] text-brand">Full report as JSON</summary>
+          <pre className="mt-3 max-h-72 overflow-auto rounded-2xl bg-paper p-4 font-mono text-[12px]">{JSON.stringify(report, null, 2)}</pre>
+        </details>
       </details>
-    </article>
+    </motion.article>
   );
 }
