@@ -1,0 +1,12 @@
+# Never send secrets or local data into the build.
+.env
+.env.*
+!.env.example
+data/
+**/__pycache__/
+**/.ipynb_checkpoints/
+db/node_modules/
+ml/.venv/
+ml/outputs/
+.git/
+.vscode/

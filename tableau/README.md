@@ -8,4 +8,4 @@ This folder contains the interactive Tableau packaged workbook for the GitHub Pr
 - Development Model Evaluation
 
 ## Instructions
-Download `GitHub_Project_Health.twbx` and open it using Tableau Desktop. The required datasets and extracts are packaged within the workbook, allowing offline exploration without a live database connection.
+Download `GitHub_Project_Health.twbx` and open it using Tableau Desktop. The dashboards read the Supabase warehouse over a live PostgreSQL connection with the read only `ghph_tableau` login; see [Tableau live connection](../docs/tableau_live.md) for the connection steps and the custom SQL in `db/tableau/`.

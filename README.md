@@ -37,7 +37,7 @@ Per the pitch feedback, **everyone helps with data collection**, each with their
 
 ```
 db/
-  migrations/      numbered SQL files, applied in order
+  migrations/      numbered SQL files, applied in order (001 to 007)
   README.md        tables, logins, how to connect
 docs/
   data_collection.md
@@ -48,13 +48,17 @@ analyst_cleaned_250/   feature, label, and audit CSVs for the local ML workflow
 test/
   github_pipeline.py   resumable cached collection, Postgres loading, SQL exports
 .env.example       copy to .env and fill in (never commit .env)
+Dockerfile, docker-compose.yml, docker/   reproducible environment and local warehouse (docs/docker.md)
+db/tableau/        live Tableau custom SQL; db/seed/ loads model results (docs/tableau_live.md)
 ```
 
 ## Getting started
 
 For the machine learning component, start with the [ML guide](ml/README.md) or open [model results and accuracy](ml/RESULTS.md). Training and scoring use local files. The credentials below are for GitHub collection and hosted database work.
 
-To check a single GitHub repository by name or URL, follow the [repository health command guide](ml/REPO_HEALTH.md).
+To check a single GitHub repository by name or URL, follow the [repository health command guide](ml/REPO_HEALTH.md). For the class presentation, follow the [demo runbook](docs/demo_runbook.md).
+
+Tableau connects live to the warehouse: see [Tableau live connection](docs/tableau_live.md). Workflow, data model and use case diagrams are in [docs/diagrams.md](docs/diagrams.md). The Model A versus Model B significance test is `python -m ml.ab_test`.
 
 1. Get the database passwords and pooler host from Zihad (privately).
 2. Copy `.env.example` to `.env` and fill it in.
