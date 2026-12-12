@@ -49,6 +49,8 @@ test/
   github_pipeline.py   resumable cached collection, Postgres loading, SQL exports
 .env.example       copy to .env and fill in (never commit .env)
 Dockerfile, docker-compose.yml, docker/   reproducible environment and local warehouse (docs/docker.md)
+pipeline/          one-command pipeline runner and health watchlist (docs/pipeline.md)
+.github/workflows/ CI on every push; weekly health watch
 db/tableau/        live Tableau custom SQL; db/seed/ loads model results (docs/tableau_live.md)
 ```
 
@@ -58,7 +60,7 @@ For the machine learning component, start with the [ML guide](ml/README.md) or o
 
 To check a single GitHub repository by name or URL, follow the [repository health command guide](ml/REPO_HEALTH.md). For the class presentation, follow the [demo runbook](docs/demo_runbook.md).
 
-Tableau connects live to the warehouse: see [Tableau live connection](docs/tableau_live.md). Workflow, data model and use case diagrams are in [docs/diagrams.md](docs/diagrams.md). The Model A versus Model B significance test is `python -m ml.ab_test`.
+The whole pipeline runs with one command and on GitHub Actions: see [automated pipeline](docs/pipeline.md). Tableau connects live to the warehouse: see [Tableau live connection](docs/tableau_live.md). Workflow, data model and use case diagrams are in [docs/diagrams.md](docs/diagrams.md). The Model A versus Model B significance test is `python -m ml.ab_test`.
 
 1. Get the database passwords and pooler host from Zihad (privately).
 2. Copy `.env.example` to `.env` and fill it in.

@@ -37,8 +37,8 @@ COPY . .
 
 # Run as an unprivileged user.
 RUN useradd --create-home --uid 1000 app \
-    && mkdir -p ml/outputs \
-    && chown -R app:app ml/outputs
+    && mkdir -p ml/outputs pipeline/runs \
+    && chown -R app:app ml/outputs pipeline/runs
 USER app
 
 CMD ["python", "ml/train.py"]
