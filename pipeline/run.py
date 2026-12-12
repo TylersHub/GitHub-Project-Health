@@ -76,6 +76,15 @@ def read_watchlist(path):
     return repos
 
 
+def last_line(path):
+    """Last non-empty line of a log file, which carries the reason a step failed."""
+    try:
+        lines = [l.strip() for l in Path(path).read_text(encoding="utf-8", errors="replace").splitlines() if l.strip()]
+    except OSError:
+        return ""
+    return lines[-1][:300] if lines else ""
+
+
 def git_commit():
     try:
         return subprocess.run(["git", "rev-parse", "HEAD"], cwd=ROOT, capture_output=True,
@@ -174,19 +183,26 @@ class Runner:
         self.data_dir = Path(args.data_dir) if args.data_dir is not None else DEFAULT_DATA_DIR
         self.dataset_id = args.dataset_id
 
-    def call(self, command, *, stdout_path=None, cwd=ROOT):
+    def call(self, command, *, stdout_path=None, cwd=ROOT, attempts=1):
         printable = " ".join(str(part) for part in command)
         print(f"  $ {printable}", flush=True)
         if self.args.dry_run:
             return printable
-        if stdout_path:
-            with open(stdout_path, "w", encoding="utf-8") as handle:
-                result = subprocess.run(command, cwd=cwd, stdout=handle)
-        else:
-            result = subprocess.run(command, cwd=cwd)
-        if result.returncode != 0:
-            raise StageError(f"command exited with code {result.returncode}: {printable}")
-        return printable
+        for attempt in range(1, attempts + 1):
+            if stdout_path:
+                log_path = Path(stdout_path).with_suffix(".log")
+                with open(stdout_path, "w", encoding="utf-8") as out, open(log_path, "w", encoding="utf-8") as log:
+                    result = subprocess.run(command, cwd=cwd, stdout=out, stderr=log)
+                reason = last_line(log_path)
+            else:
+                result, reason = subprocess.run(command, cwd=cwd), ""
+            if result.returncode == 0:
+                return printable
+            if attempt < attempts:
+                print(f"  attempt {attempt} failed ({reason or 'no message'}); retrying in 20s", flush=True)
+                time.sleep(20)
+        detail = f" ({reason})" if reason else ""
+        raise StageError(f"command exited with code {result.returncode}{detail}: {printable}")
 
     def screening_dirs(self, stage):
         if not self.args.screening_dir:
@@ -268,7 +284,7 @@ class Runner:
             if self.train_run_dir:
                 command += ["--run-dir", str(self.train_run_dir)]
             try:
-                commands.append(self.call(command, stdout_path=target))
+                commands.append(self.call(command, stdout_path=target, attempts=2))
             except StageError as error:
                 failures.append({"repository": repo, "error": str(error)})
                 continue
@@ -303,7 +319,7 @@ class Runner:
         commands = [
             self.call([self.python, "-m", "unittest", "discover", "-s", "test", "-p", "test_*.py"]),
             self.call([self.python, "-m", "unittest", "ml.test_train", "ml.test_health",
-                       "ml.test_warehouse", "pipeline.test_run"]),
+                       "ml.test_warehouse", "pipeline.test_run", "web.test_app"]),
         ]
         if (ROOT / "db" / "node_modules").exists() or self.args.dry_run:
             npm = "npm.cmd" if os.name == "nt" else "npm"
