@@ -18,11 +18,18 @@ docker compose build
 ## Train and evaluate the models
 
 ```powershell
-docker compose run --rm app python ml/train.py
-docker compose run --rm app python -m ml.evaluate
+docker compose run --rm app python -m ml.train
+docker compose run --rm app python -m ml.ab_test
 ```
 
-Training writes `ml/outputs/<run_id>` on your machine through a shared folder. Results match [the model results](../ml/RESULTS.md): Model A ROC AUC 0.940, Model B 0.943.
+Initialize Supabase with [the ML setup](../ml/README.md#train-the-models) first.
+Compose passes the loader connection in `.env` to the container. Training reads
+the warehouse and publishes model results there; local `.joblib` artifacts and
+JSON manifests are mounted under `ml/outputs/<run_id>`.
+Results match [the model results](../ml/RESULTS.md): Model A ROC AUC 0.940,
+Model B 0.943. For offline regression only, use
+`docker compose run --rm app python -m pipeline.run --stages train,abtest --source csv`.
+`ml.evaluate` remains the historical verified-handoff ZIP evaluator.
 
 ## Check one repository
 
@@ -36,7 +43,7 @@ docker compose run --rm app python -m ml.health pallets/click --run-dir ml/outpu
 
 ```powershell
 docker compose run --rm app python -m unittest discover -s test -p "test_*.py"
-docker compose run --rm app python -m unittest ml.test_train ml.test_health
+docker compose run --rm app python -m unittest ml.test_train ml.test_health ml.test_warehouse
 docker compose run --rm app sh -c "cd db && npm test"
 ```
 

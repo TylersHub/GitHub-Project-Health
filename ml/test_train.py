@@ -1,6 +1,8 @@
 """Offline tests for the machine learning workflow."""
 
 import json
+from contextlib import redirect_stderr
+from io import StringIO
 import shutil
 import tempfile
 import unittest
@@ -10,7 +12,8 @@ import joblib
 import numpy as np
 import pandas as pd
 
-from ml import score, train
+from ml import ab_test, score, train
+from pipeline import run
 
 
 class TrainingTests(unittest.TestCase):
@@ -21,6 +24,15 @@ class TrainingTests(unittest.TestCase):
     def copy_export(self, path):
         for name in train.INPUT_FILES:
             shutil.copyfile(train.DATA_DIR / name, path / name)
+
+    def test_local_file_options_never_silently_select_supabase(self):
+        for entry, argv in [(train.main, ["--data-dir", "unused"]),
+                            (ab_test.main, ["--labels", "unused"]),
+                            (run.main, ["--data-dir", "unused"])]:
+            with self.subTest(entry=entry.__module__), redirect_stderr(StringIO()) as errors:
+                with self.assertRaises(SystemExit) as stopped:
+                    entry(argv)
+                self.assertIn("--source csv", errors.getvalue() + str(stopped.exception))
 
     def test_bad_repository_ids_are_rejected(self):
         for change in ("duplicate", "unmatched"):

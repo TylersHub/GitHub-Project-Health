@@ -5,7 +5,7 @@ development scores of the 200 original repositories. Each resample draws
 positives and negatives separately, so every resample has both classes.
 
     python -m ml.ab_test
-    python -m ml.ab_test --predictions ml/outputs/<run_id>/predictions.csv
+    python -m ml.ab_test --source csv --predictions ml/outputs/<run_id>/predictions.csv
 """
 
 import argparse
@@ -46,14 +46,25 @@ def bootstrap_auc_difference(y, score_a, score_b, resamples=10000, seed=46000):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--predictions", type=Path, help="predictions.csv from a training run (default: verified handoff)")
-    parser.add_argument("--labels", type=Path, default=LABELS)
+    parser.add_argument("--source", choices=("supabase", "csv"), default="supabase")
+    parser.add_argument("--run-id", help="Pinned warehouse run; default: latest complete run")
+    parser.add_argument("--labels", type=Path, help="Offline CSV labels (requires --source csv)")
     parser.add_argument("--resamples", type=int, default=10000)
     parser.add_argument("--seed", type=int, default=46000)
     args = parser.parse_args(argv)
 
-    predictions = load_predictions(args.predictions)
+    if args.source == "supabase":
+        if args.predictions is not None or args.labels is not None:
+            parser.error("--predictions and --labels require --source csv")
+        from ml.warehouse import load_run
+        predictions, labels, run_id, dataset_id = load_run(args.run_id)
+        print(f"Warehouse run {run_id}, dataset {dataset_id}")
+    else:
+        if args.run_id:
+            parser.error("--run-id is only available with --source supabase")
+        predictions = load_predictions(args.predictions)
+        labels = pd.read_csv(args.labels or LABELS).set_index("repo_id")["maintenance_neglected"]
     scores = predictions.pivot_table(index="repo_id", columns="model_id", values="score_class_1")
-    labels = pd.read_csv(args.labels).set_index("repo_id")["maintenance_neglected"]
     missing = scores.index.difference(labels.index)
     if len(missing):
         raise SystemExit(f"{len(missing)} scored repositories have no label")

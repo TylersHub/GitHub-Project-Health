@@ -10,15 +10,15 @@ Stages, in pipeline order:
   screen   find eligible repositories                     test/github-extract.py
   collect  download study data from GitHub                test/github_pipeline.py --collect-only
   load     load collected data into the warehouse         test/github_pipeline.py --load-only
-  clean    export the cleaned analyst dataset             test/github_cleaning.py
+  clean    persist a versioned cleaned dataset            test/github_cleaning.py
   train    train the dummy, Model A and Model B           ml/train.py
   abtest   bootstrap test of Model B against Model A     ml/ab_test.py
   health   score every repository in the watchlist        ml/health.py
 
 Examples (from the repository root):
 
-  # Offline: retrain and retest from the checked-in cleaned data. No secrets needed.
-  python -m pipeline.run --stages train,abtest
+  # Offline: explicitly use the historical CSV fixture. No secrets needed.
+  python -m pipeline.run --stages train,abtest --source csv
 
   # Weekly health check of the watchlist (needs GITHUB_TOKEN for busy repositories).
   python -m pipeline.run --stages train,health
@@ -171,7 +171,8 @@ class Runner:
         self.python = sys.executable
         self.records = []
         self.train_run_dir = Path(args.run_dir) if args.run_dir else None
-        self.data_dir = Path(args.data_dir)
+        self.data_dir = Path(args.data_dir) if args.data_dir is not None else DEFAULT_DATA_DIR
+        self.dataset_id = args.dataset_id
 
     def call(self, command, *, stdout_path=None, cwd=ROOT):
         printable = " ".join(str(part) for part in command)
@@ -205,40 +206,52 @@ class Runner:
                 for d in self.screening_dirs("collect")], {}
 
     def stage_load(self):
-        if not os.environ.get("GHPH_DATABASE_URL") and not self.args.dry_run:
-            raise StageError("stage 'load' needs GHPH_DATABASE_URL (the loader login) in the environment")
         return [self.call([self.python, "test/github_pipeline.py", "--screening-dir", str(d), "--load-only"])
                 for d in self.screening_dirs("load")], {}
 
     def stage_clean(self):
         output = self.run_root / "cleaned"
-        command = [self.python, "test/github_cleaning.py", "--threshold-percent", str(self.args.threshold_percent),
-                   "--output", str(output)]
+        command = [self.python, "test/github_cleaning.py", "--threshold-percent", str(self.args.threshold_percent)]
+        if self.args.source == "csv":
+            command += ["--output", str(output), "--csv-only"]
+        else:
+            command += ["--dataset-output", str(self.run_root / "dataset.json")]
         for d in self.screening_dirs("clean"):
             command += ["--screening-dir", str(d)]
         commands = [self.call(command)]
         self.data_dir = output
-        return commands, {"cleaned_data_dir": str(output)}
+        if self.args.source == "supabase" and not self.args.dry_run:
+            self.dataset_id = json.loads((self.run_root / "dataset.json").read_text(encoding="utf-8"))["dataset_id"]
+        return commands, {"dataset_id": self.dataset_id} if self.args.source == "supabase" else {
+            "cleaned_data_dir": str(output)}
 
     def stage_train(self):
         output_dir = Path(self.args.output_dir)
         output_dir.mkdir(parents=True, exist_ok=True)
         before = {p.name for p in output_dir.iterdir()}
-        commands = [self.call([self.python, "ml/train.py", "--data-dir", str(self.data_dir),
-                               "--output-dir", str(output_dir)])]
+        command = [self.python, "-m", "ml.train", "--source", self.args.source,
+                   "--output-dir", str(output_dir)]
+        if self.args.source == "csv":
+            command += ["--data-dir", str(self.data_dir)]
+        elif self.dataset_id:
+            command += ["--dataset-id", self.dataset_id]
+        commands = [self.call(command)]
         if self.args.dry_run:
             return commands, {}
         self.train_run_dir = newest_run_dir(output_dir, before)
-        results = {}
-        with open(self.train_run_dir / "results.csv", encoding="utf-8") as handle:
-            for row in csv.DictReader(handle):
-                results[row["model_id"]] = row
+        manifest = json.loads((self.train_run_dir / "run_manifest.json").read_text(encoding="utf-8"))
+        self.dataset_id = manifest.get("dataset_id")
+        results = manifest["development_diagnostics_at_threshold"]
         return commands, {"training_run": str(self.train_run_dir), "results": results}
 
     def stage_abtest(self):
-        command = [self.python, "-m", "ml.ab_test", "--labels", str(self.data_dir / "labels.csv")]
-        if self.train_run_dir:
-            command += ["--predictions", str(self.train_run_dir / "predictions.csv")]
+        command = [self.python, "-m", "ml.ab_test", "--source", self.args.source]
+        if self.args.source == "csv":
+            command += ["--labels", str(self.data_dir / "labels.csv")]
+            if self.train_run_dir:
+                command += ["--predictions", str(self.train_run_dir / "predictions.csv")]
+        elif self.train_run_dir:
+            command += ["--run-id", self.train_run_dir.name]
         log = self.run_root / "ab_test.txt"
         return [self.call(command, stdout_path=log)], {"report": str(log)}
 
@@ -246,7 +259,7 @@ class Runner:
         repos = self.args.repo or read_watchlist(self.args.watchlist)
         out_dir = self.run_root / "health"
         out_dir.mkdir(parents=True, exist_ok=True)
-        commands, rows, metric_rows, failures = [], [], [], []
+        commands, rows, metric_rows, reports, failures = [], [], [], [], []
         for repo in repos:
             target = out_dir / (repo.replace("/", "__") + ".json")
             command = [self.python, "-m", "ml.health", repo, "--json"]
@@ -261,16 +274,26 @@ class Runner:
                 continue
             if not self.args.dry_run:
                 report = json.loads(target.read_text(encoding="utf-8"))
+                reports.append(report)
                 rows.append(summarize_health(report))
                 metric_rows.append(flatten_metrics(report))
-        summary = out_dir / "summary.csv"
+        summary = out_dir / ("summary.csv" if self.args.source == "csv" else "summary.json")
         outputs = {}
         if rows:
-            write_csv(summary, rows)
-            write_csv(out_dir / "metrics.csv", metric_rows)
-            compare = out_dir / "tableau_compare.csv"
-            write_csv(compare, comparison_rows(metric_rows, self.data_dir, self.train_run_dir))
-            outputs = {"metrics": str(out_dir / "metrics.csv"), "tableau": str(compare)}
+            if self.args.source == "csv":
+                write_csv(summary, rows)
+                write_csv(out_dir / "metrics.csv", metric_rows)
+                compare = out_dir / "tableau_compare.csv"
+                write_csv(compare, comparison_rows(metric_rows, self.data_dir, self.train_run_dir))
+                outputs = {"metrics": str(out_dir / "metrics.csv"), "tableau": str(compare)}
+            else:
+                from ml.warehouse import publish_health
+                try:
+                    publish_health(self.run_root.name, reports)
+                except (RuntimeError, ValueError) as error:
+                    raise StageError(str(error)) from None
+                summary.write_text(json.dumps(rows, indent=2) + "\n", encoding="utf-8")
+                outputs = {"tableau_sql": str(ROOT / "db" / "tableau" / "health_compare.sql")}
         if failures and not rows and not self.args.dry_run:
             raise StageError(f"every watchlist repository failed: {failures}")
         return commands, {"summary": str(summary) if rows else None, **outputs,
@@ -279,10 +302,12 @@ class Runner:
     def stage_tests(self):
         commands = [
             self.call([self.python, "-m", "unittest", "discover", "-s", "test", "-p", "test_*.py"]),
-            self.call([self.python, "-m", "unittest", "ml.test_train", "ml.test_health", "pipeline.test_run"]),
+            self.call([self.python, "-m", "unittest", "ml.test_train", "ml.test_health",
+                       "ml.test_warehouse", "pipeline.test_run"]),
         ]
         if (ROOT / "db" / "node_modules").exists() or self.args.dry_run:
-            commands.append(self.call(["npm", "test", "--silent"], cwd=ROOT / "db"))
+            npm = "npm.cmd" if os.name == "nt" else "npm"
+            commands.append(self.call([npm, "test", "--silent"], cwd=ROOT / "db"))
         else:
             print("  (skipping database tests: run 'npm ci' in db/ first)", flush=True)
         return commands, {}
@@ -317,13 +342,17 @@ def markdown_summary(manifest, run_root):
     if ab_test.exists():
         lines += ["", "### Model A vs Model B", "", "```", ab_test.read_text(encoding="utf-8").strip(), "```"]
     summary = run_root / "health" / "summary.csv"
-    if summary.exists():
-        with open(summary, encoding="utf-8") as handle:
-            rows = list(csv.DictReader(handle))
+    summary_json = run_root / "health" / "summary.json"
+    if summary.exists() or summary_json.exists():
+        if summary_json.exists():
+            rows = json.loads(summary_json.read_text(encoding="utf-8"))
+        else:
+            with open(summary, encoding="utf-8") as handle:
+                rows = list(csv.DictReader(handle))
         lines += ["", "### Watchlist health", "",
                   "| Repository | Health | Model A score | Model B score |", "| --- | --- | --- | --- |"]
         for row in rows:
-            fmt = lambda v: f"{float(v):.2f}" if v else "n/a"
+            fmt = lambda v: "n/a" if v is None or v == "" else f"{float(v):.2f}"
             lines.append(f"| {row['repository']} | {row['health_label']} | {fmt(row['model_a_score'])} "
                          f"| {fmt(row['model_b_score'])} |")
     return "\n".join(lines) + "\n"
@@ -335,8 +364,10 @@ def build_parser():
                         help="Comma-separated stages, or 'all' (every stage except screen). Default: train,abtest")
     parser.add_argument("--screening-dir", action="append", default=[],
                         help="Saved screening run directory; repeat for the original and enrichment runs")
-    parser.add_argument("--data-dir", default=str(DEFAULT_DATA_DIR),
-                        help="Cleaned dataset for training when 'clean' is not run (default: analyst_cleaned_250)")
+    parser.add_argument("--data-dir", help="Cleaned export for --source csv (default: analyst_cleaned_250)")
+    parser.add_argument("--source", choices=("supabase", "csv"), default="supabase",
+                        help="Supabase by default; csv is an explicit offline compatibility mode")
+    parser.add_argument("--dataset-id", help="Pinned warehouse training dataset")
     parser.add_argument("--output-dir", default=str(ROOT / "ml" / "outputs"), help="Parent folder for training runs")
     parser.add_argument("--run-dir", help="Existing trusted training run to score with, when 'train' is not run")
     parser.add_argument("--repo", action="append", default=[],
@@ -353,6 +384,10 @@ def build_parser():
 
 def main(argv=None):
     args = build_parser().parse_args(argv)
+    if args.data_dir is not None and args.source != "csv":
+        raise SystemExit("--data-dir requires --source csv")
+    if args.source == "csv" and args.dataset_id:
+        raise SystemExit("--dataset-id requires --source supabase")
     started = datetime.now(timezone.utc)
     run_root = Path(args.runs_dir) / started.strftime("%Y%m%dT%H%M%SZ")
     run_root.mkdir(parents=True, exist_ok=False)

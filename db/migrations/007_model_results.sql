@@ -61,4 +61,19 @@ grant select on ghph.model_dev_runs, ghph.model_dev_folds, ghph.model_dev_result
 grant insert, update, delete on ghph.model_dev_runs, ghph.model_dev_folds, ghph.model_dev_results, ghph.model_dev_scores
     to ghph_writer;
 
+alter table ghph.model_dev_runs enable row level security;
+alter table ghph.model_dev_folds enable row level security;
+alter table ghph.model_dev_results enable row level security;
+alter table ghph.model_dev_scores enable row level security;
+create policy model_runs_reader on ghph.model_dev_runs for select to ghph_reader using (true);
+create policy model_runs_writer on ghph.model_dev_runs for all to ghph_writer using (true) with check (true);
+create policy model_folds_reader on ghph.model_dev_folds for select to ghph_reader using (true);
+create policy model_folds_writer on ghph.model_dev_folds for all to ghph_writer using (true) with check (true);
+create policy model_results_reader on ghph.model_dev_results for select to ghph_reader using (true);
+create policy model_results_writer on ghph.model_dev_results for all to ghph_writer using (true) with check (true);
+create policy model_scores_reader on ghph.model_dev_scores for select to ghph_reader using (true);
+create policy model_scores_writer on ghph.model_dev_scores for all to ghph_writer using (true) with check (true);
+revoke all on ghph.model_dev_runs,ghph.model_dev_folds,ghph.model_dev_results,ghph.model_dev_scores
+    from public,anon,authenticated;
+
 commit;

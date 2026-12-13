@@ -2,7 +2,7 @@
 # evaluation, the repository health check and the test suites.
 #
 #   docker compose build
-#   docker compose run --rm app python ml/train.py
+#   docker compose run --rm app python -m ml.train
 #
 # See docs/docker.md for every command.
 
@@ -41,4 +41,4 @@ RUN useradd --create-home --uid 1000 app \
     && chown -R app:app ml/outputs pipeline/runs
 USER app
 
-CMD ["python", "ml/train.py"]
+CMD ["python", "-m", "ml.train"]

@@ -44,7 +44,7 @@ docs/
   pitch_feedback.md
   metrics_plan.md
 ml/               model training, scoring, tests, and results
-analyst_cleaned_250/   feature, label, and audit CSVs for the local ML workflow
+analyst_cleaned_250/   historical CSV fixture for explicit offline reproduction
 test/
   github_pipeline.py   resumable cached collection, Postgres loading, SQL exports
 .env.example       copy to .env and fill in (never commit .env)
@@ -56,7 +56,7 @@ db/tableau/        live Tableau custom SQL; db/seed/ loads model results (docs/t
 
 ## Getting started
 
-For the machine learning component, start with the [ML guide](ml/README.md) or open [model results and accuracy](ml/RESULTS.md). Training and scoring use local files. The credentials below are for GitHub collection and hosted database work.
+For the machine learning component, start with the [ML guide](ml/README.md) or open [model results and accuracy](ml/RESULTS.md). Training reads versioned Supabase datasets and publishes results to the warehouse. CSVs are an explicit offline compatibility mode. Saved model artifacts remain local.
 
 To check a single GitHub repository by name or URL, follow the [repository health command guide](ml/REPO_HEALTH.md). For the class presentation, follow the [demo runbook](docs/demo_runbook.md).
 

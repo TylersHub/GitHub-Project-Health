@@ -1,6 +1,8 @@
 # How to read the ML output files
 
-Training prints the path to `ml/outputs/<run_id>/`. Open that folder in File Explorer. Open the `.csv` files in Excel and `run_manifest.json` in VS Code or any text editor. Keep the files from the same run together.
+Default training stores results, scores and fold assignments in Supabase's `ghph.model_dev_results`, `ghph.model_dev_scores` and `ghph.model_dev_folds`, keyed by `run_id`. In the printed `ml/outputs/<run_id>/` folder, `run_manifest.json` includes the matching `dataset_id` and model diagnostics, and `splits.json` records cohort membership and fold assignments alongside the three model artifacts.
+
+The CSV guide below applies to **offline runs (`--source csv`) and the historical handoff**, not to the default Supabase run.
 
 | File | What it contains | How to read it |
 |---|---|---|

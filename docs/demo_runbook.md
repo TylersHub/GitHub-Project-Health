@@ -10,17 +10,17 @@ A three minute live demo for the class presentation: the Tableau dashboard, then
    select count(*) from ghph.study_features;
    ```
 
-   Expect **250**. If the project shows as paused, click Restore and wait until the query works. The health check command and a Tableau Public dashboard do not need the hosted database, so this only matters if you show Supabase or a live Tableau connection.
+   Expect **250** for the current study. If the project is paused, restore it. Both training and the live Tableau Desktop workbook need Supabase; the single-repository health command can use its saved model artifacts without a hosted connection.
 
 2. **Set up the laptop once.** Follow [Install the Python packages](../ml/README.md#install-the-python-packages) and steps 2 and 3 of [Set up once](../ml/REPO_HEALTH.md#set-up-once): Node.js 22, `npm.cmd ci` in `db`, and a read only `GITHUB_TOKEN` in your local `.env`. A token avoids GitHub's rate limit for anonymous requests, which a single busy repository can use up.
 
 3. **Train once and note the run folder.**
 
    ```powershell
-   .\ml\.venv\Scripts\python.exe .\ml\train.py
+   .\ml\.venv\Scripts\python.exe -m ml.train
    ```
 
-   Training prints `Saved ML run to ...\ml\outputs\<run_id>`. Open `results.csv` there and confirm Model A shows ROC AUC 0.940 and Model B 0.943, as in [the model results](../ml/RESULTS.md). The run ID changes each time; the scores do not.
+   Training prints `Saved ML run to ...\ml\outputs\<run_id>`. In `run_manifest.json`, check `development_diagnostics_at_threshold`: for the original study dataset, Model A shows ROC AUC 0.940 and Model B 0.943. The same results are stored in Supabase's `ghph.model_dev_results` for that run ID.
 
 4. **Choose two repositories and rehearse.** You want one whose first line ends in `Below the maintenance-neglect threshold` and one that ends in `Maintenance neglect observed`. The command looks at the eight months before the current month, so a repository's status today can differ from the study period. Run each candidate and keep the first two that give a clear result:
 

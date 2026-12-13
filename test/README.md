@@ -189,25 +189,29 @@ already happen in the loader and SQL migrations 005-006.
 ```powershell
 python .\test\github_cleaning.py `
     --screening-dir .\data\raw\screening\20261206T000613958311Z `
-    --screening-dir .\data\raw\screening\enrichment_70 `
-    --threshold-percent 70 `
-    --output .\analyst_cleaned_250
+    --screening-dir .\data\raw\screening\enrichment_70
 python -m unittest discover -s .\test -p "test_github_cleaning.py"
 ```
 
-The database transaction is read-only. Invalid IDs, duplicates, incomplete
+Reading the source measurements uses a consistent read-only transaction.
+After validation, the default command persists an immutable cleaned snapshot
+and its manifest in Supabase (migrations 007/008 must already be applied).
+Invalid IDs, duplicates, incomplete
 coverage, unexpected feature keys, nonfinite/nonnumeric values, inconsistent
-counts/rates, or incorrect labels stop the export instead of silently dropping
-rows. Valid unavailable features remain blank; zeros and legitimate negative
+counts/rates, or incorrect labels stop the operation instead of silently dropping
+rows. Valid unavailable features remain NULL; zeros and legitimate negative
 backlog growth remain unchanged. No global imputation, scaling, outlier removal,
 identity guessing, database label changes, or model fitting occurs.
 
-Outputs are `ghph_cleaned.csv` (one repo per row), `features.csv`, `labels.csv`,
+With optional `--output DIRECTORY`, CSV exports are also written:
+`ghph_cleaned.csv` (one repo per row), `features.csv`, `labels.csv`,
 `ghph_outcome_audit.csv`, and `cleaning_manifest.json`. Only the manifest's
 41 `predictor_columns` are model inputs, not IDs, names, dates, outcome evidence,
-or sample provenance. `--threshold-percent 70` recalculates CSV labels at **70%**
-without modifying stored **80%** labels. Omitting the option exports the stored
-80% definition. The manifest identifies the export threshold and the audit
+or sample provenance. The default threshold is **70%**, without modifying the
+original stored **80%** labels. Use `--threshold-percent 80` for a separate
+sensitivity snapshot, not for the 70% ML trainer.
+`--csv-only --output DIRECTORY` retains the historical read-only export mode.
+The manifest identifies the target threshold and the audit
 retains both thresholds for comparison. Outcome-selected enrichment membership
 is also in the audit: the combined sample is not an unbiased evaluation set.
 Fit any needed imputers/scalers on training repositories only after splitting.

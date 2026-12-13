@@ -13,12 +13,16 @@ flowchart LR
     subgraph WH ["Supabase Postgres warehouse (schema ghph)"]
         RAW["Raw tables<br/>repos, authors, commits, issues,<br/>issue_comments, pr_reviews"] --> STUDY["Study tables<br/>study_features<br/>maintenance_outcomes"]
         STUDY --> VIEW["v_maintenance_training<br/>study_monthly"]
+        SNAP["Versioned training snapshots<br/>cleaned_datasets, cleaned_repositories"]
         RESULTS["Model tables<br/>model_dev_runs, folds,<br/>results, scores"]
     end
-    VIEW --> CLEAN["Validated export<br/>test/github_cleaning.py"]
-    CLEAN --> ML["Python models<br/>ml/train.py, ml/evaluate.py<br/>ml/ab_test.py"]
+    STUDY --> CLEAN["Validate features, labels and cohorts<br/>test/github_cleaning.py"]
+    CLEAN --> SNAP
+    SNAP --> ML["Train from the snapshot<br/>ml/train.py"]
     ML --> RESULTS
+    RESULTS --> AB["Compare scores with the run's snapshot labels<br/>ml/ab_test.py"]
     VIEW --> TAB["Tableau Desktop<br/>live connection"]
+    SNAP --> TAB
     RESULTS --> TAB
     API --> HEALTH["Health check for any repo<br/>ml/health.py"]
 ```
@@ -36,6 +40,9 @@ erDiagram
     repos ||--o{ maintenance_outcomes : "labeled by"
     repos ||--o{ ingest_log : "collection status"
     repos ||--o{ model_dev_folds : "assigned to"
+    repos ||--o{ cleaned_repositories : "measured in"
+    cleaned_datasets ||--|{ cleaned_repositories : contains
+    cleaned_datasets ||--o{ model_dev_runs : "used for training"
     authors ||--o{ commits : writes
     authors ||--o{ issues : opens
     authors ||--o{ issue_comments : writes

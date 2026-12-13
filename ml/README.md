@@ -1,6 +1,6 @@
 # Repository health models
 
-These models predict the exported `maintenance_neglected` label. A repository is positive when at least 70% of its eligible requests were neglected, with a minimum of five requests. The export uses 12 months of features before November 1, 2024 and an 8-month outcome window.
+These models predict the versioned `maintenance_neglected` label in Supabase. A repository is positive when at least 70% of its eligible requests were neglected, with a minimum of five requests. Each dataset uses 12 months of features before November 1, 2024 and an 8-month outcome window. The original stored 80% label remains unchanged.
 
 ## Start here
 
@@ -28,21 +28,55 @@ If the first command reports that Python 3.11 is missing, install Python 3.11 fo
 
 ## Train the models
 
-From the same repository folder, run:
+An administrator must first apply `db\migrations\007_model_results.sql` and
+`db\migrations\008_cleaned_datasets.sql` in order in Supabase SQL Editor. Both
+scripts enable RLS. Do not rerun a migration that already succeeded. Alternatively,
+configure `GHPH_ADMIN_DATABASE_URL` privately in `.env` and run
+`python -m ml.warehouse --migrate`; it applies only missing migrations.
+
+Configure `GHPH_DATABASE_URL` with the loader login and SSL. Build a fresh cleaned
+snapshot directly from Supabase using the saved screening selections:
 
 ```powershell
-.\ml\.venv\Scripts\python.exe .\ml\train.py
+python .\test\github_cleaning.py `
+    --screening-dir .\data\raw\screening\20261206T000613958311Z `
+    --screening-dir .\data\raw\screening\enrichment_70
 ```
 
-To run the six offline tests:
+If the screening caches are unavailable, a **one-time legacy import** is supported:
+`python -m ml.warehouse --import-export .\analyst_cleaned_250`. This validates the
+historical export and stores it; subsequent training does not read those CSVs.
+
+Train and publish results from the latest validated 70% dataset:
 
 ```powershell
-.\ml\.venv\Scripts\python.exe -m unittest -v ml.test_train
+.\ml\.venv\Scripts\python.exe -m ml.train
+.\ml\.venv\Scripts\python.exe -m ml.ab_test
+```
+
+Use `--dataset-id ID` to pin training and `ml.ab_test --run-id ID` to pin the A/B
+comparison to that run. Model metrics, scores and held-out fold assignments are
+written to Supabase in one transaction. No partial run becomes Tableau's latest run.
+
+For historical/offline reproduction only:
+
+```powershell
+python -m pipeline.run --stages train,abtest --source csv
+```
+
+To run the tests (including a temporary local database, no hosted writes):
+
+```powershell
+.\ml\.venv\Scripts\python.exe -m unittest -v ml.test_train ml.test_warehouse
 ```
 
 ## Find your outputs
 
-Training prints the full path to a new folder under `ml/outputs/`. Open that folder in File Explorer. These files are generated on your machine and excluded from Git.
+Training prints a folder under `ml/outputs/`. Database-backed runs keep the three
+`.joblib` artifacts, `splits.json` and `run_manifest.json` locally; numerical results
+live in Supabase. The manifest identifies the source dataset and model run.
+Tableau reads these through `db/tableau/` queries. The CSV files listed below
+are generated **only with `--source csv`** for historical reproduction.
 
 | If you want to…                                               | Open                                                                                                                                  |
 | ------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |

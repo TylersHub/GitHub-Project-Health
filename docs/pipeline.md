@@ -6,7 +6,7 @@ One command runs the project's steps in order, stops at the first failure, and s
 flowchart LR
     T[tests] --> S[screen] --> C[collect] --> L[load] --> K[clean] --> TR[train] --> AB[abtest] --> H[health]
     L -. warehouse .-> DB[(Supabase ghph)]
-    H -. report .-> R[summary.csv]
+    H -. report .-> R[summary.json]
 ```
 
 ## Stages
@@ -17,10 +17,10 @@ flowchart LR
 | `screen` | Finds eligible repositories | `test/github-extract.py` | `GITHUB_TOKEN` |
 | `collect` | Downloads study data from GitHub into the saved cache | `test/github_pipeline.py --collect-only` | `GITHUB_TOKEN`, `--screening-dir` |
 | `load` | Loads saved data into the warehouse, no GitHub calls | `test/github_pipeline.py --load-only` | `GHPH_DATABASE_URL`, `--screening-dir` |
-| `clean` | Exports the cleaned dataset from the warehouse | `test/github_cleaning.py` | `GHPH_DATABASE_URL`, `--screening-dir` |
-| `train` | Trains the dummy, Model A and Model B | `ml/train.py` | nothing |
-| `abtest` | Bootstrap test of Model B against Model A | `ml/ab_test.py` | nothing |
-| `health` | Scores every repository in `pipeline/watchlist.txt` | `ml/health.py` | `GITHUB_TOKEN` for busy repositories |
+| `clean` | Persists an immutable cleaned dataset in the warehouse | `test/github_cleaning.py` | `GHPH_DATABASE_URL`, `--screening-dir` |
+| `train` | Reads that dataset and publishes dummy, Model A and Model B results | `ml/train.py` | `GHPH_DATABASE_URL` |
+| `abtest` | Reads scores and matching dataset labels for the A/B bootstrap | `ml/ab_test.py` | `GHPH_DATABASE_URL` |
+| `health` | Scores the watchlist and persists reports for Tableau | `ml/health.py` | `GHPH_DATABASE_URL`, `GITHUB_TOKEN` for busy repositories |
 
 The runner always runs stages in the order above, whatever order you type them in. `--stages all` runs everything except `screen`, because screening picks a new sample.
 
@@ -30,7 +30,7 @@ From the repository root, after installing the packages (`pip install -r ml/requ
 
 ```bash
 # Retrain and retest from the checked-in data. No secrets needed.
-python -m pipeline.run --stages tests,train,abtest
+python -m pipeline.run --stages tests,train,abtest --source csv
 
 # Score the watchlist with a freshly trained model.
 python -m pipeline.run --stages train,health
@@ -44,9 +44,15 @@ python -m pipeline.run --stages load,clean,train,abtest \
 python -m pipeline.run --stages all --screening-dir data/raw/screening/20261206T000613958311Z --dry-run
 ```
 
-With Docker: `docker compose run --rm app python -m pipeline.run --stages tests,train,abtest`.
+Supabase is the default. Apply migrations 007/008 and create the first dataset
+using [the ML setup](../ml/README.md#train-the-models). Use `--dataset-id ID` to pin
+training. The `clean` stage automatically passes its newly persisted dataset ID
+to `train`; `abtest` uses that exact model run and its corresponding labels.
+`--source csv` is explicit offline compatibility, never a silent fallback.
 
-Each run writes `pipeline/runs/<UTC time>/manifest.json` with the git commit, every command, its timing and its outputs, plus `ab_test.txt` and `health/summary.csv` when those stages ran. The folder is excluded from Git.
+With Docker: `docker compose run --rm app python -m pipeline.run --stages tests,train,abtest --source csv`.
+
+Each run writes `pipeline/runs/<UTC time>/manifest.json` with the git commit, every command, its timing and its outputs, plus `ab_test.txt` and `health/summary.json` when those stages ran. The folder is excluded from Git.
 
 ## Put a new repository through the pipeline
 
@@ -69,22 +75,24 @@ What the repository needs:
 | 3 to 12 months | Observed health (share of requests left unanswered), no model score |
 | 12 months or more, Python, 200 to 20,000 stars, 30+ human commits in the last year, not archived | Observed health and Model A and Model B scores |
 
-The outputs land in `pipeline/runs/<UTC time>/health/`, mounted from the container to your machine:
-
-- `summary.csv`: one row per repository with health status and both model scores.
-- `metrics.csv`: the same plus every measured feature.
-- `tableau_compare.csv`: the new repository next to the 250 study repositories (with their development scores), one table for Tableau. Use the `group` column to tell them apart.
-
-In Tableau: **Connect › Text file › `tableau_compare.csv`**. Useful sheets: `issue_no_response_30d_fraction` against `days_since_last_commit` coloured by `group`; `model_b_score` by `repository` with a reference line at 0.5; a text table filtered to `group = New repository`.
+Health reports and their metrics/scores are persisted in Supabase and also saved
+as JSON under `pipeline/runs/<UTC time>/health/`. In Tableau, use live PostgreSQL
+Custom SQL from `db\tableau\health_compare.sql` to compare study and new repositories.
+Development scores and exploratory new-repository scores are identified separately.
+`summary.csv`, `metrics.csv` and `tableau_compare.csv` are produced only in
+explicit `--source csv` offline mode, not used by the production workbook.
 
 ## GitHub Actions
 
 | Workflow | When | Stages | Secrets |
 | --- | --- | --- | --- |
 | `CI` (`.github/workflows/ci.yml`) | Every push and pull request | `tests,train,abtest` | none |
-| `Health watch` (`.github/workflows/health-watch.yml`) | Mondays 13:17 UTC, or by hand from the Actions tab | `train,health` by default; any stages by hand | `GH_API_TOKEN` (optional), `GHPH_DATABASE_URL` (load only) |
+| `Health watch` (`.github/workflows/health-watch.yml`) | Mondays 13:17 UTC, or by hand from the Actions tab | `train,health` from Supabase by default | `GH_API_TOKEN` (optional), `GHPH_DATABASE_URL` |
 
-Each run shows a stage table, the A/B test result and the watchlist scores on its summary page, and keeps the run folder and trained models as a downloadable artifact.
+CI explicitly uses `--source csv` as an offline regression fixture without
+secrets. Scheduled production training and health checks use Supabase; configure
+the loader secret and initialize the dataset before enabling them. Each run shows
+a stage table and keeps the run folder and trained models as a downloadable artifact.
 
 To add secrets: repository **Settings › Secrets and variables › Actions › New repository secret**. `GH_API_TOKEN` is a fine grained token with read access to public repositories; without it the workflow uses its own token. `GHPH_DATABASE_URL` is the `ghph_loader` connection string, never the admin login.
 

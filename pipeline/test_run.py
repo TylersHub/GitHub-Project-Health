@@ -61,6 +61,28 @@ class SummarizeHealthTest(unittest.TestCase):
 
 @mock.patch.dict(os.environ, {"GITHUB_STEP_SUMMARY": ""})
 class TableauOutputTest(unittest.TestCase):
+    def test_database_health_publishes_reports_without_csv(self):
+        report = {"repo_id": 99, "repository": "o/new", "cutoff": "2026-12-01",
+                  "health": {"status": "below_neglect_threshold", "label": "Below"},
+                  "model": {"status": "not_requested"}, "metrics": {"bf80": 1}}
+        with tempfile.TemporaryDirectory() as folder:
+            args = run.build_parser().parse_args(["--repo", "o/new"])
+            runner = run.Runner(args, Path(folder))
+
+            def call(command, *, stdout_path):
+                stdout_path.write_text(json.dumps(report), encoding="utf-8")
+                return "health"
+
+            with mock.patch.object(runner, "call", side_effect=call), mock.patch(
+                "ml.warehouse.publish_health"
+            ) as publish, mock.patch.object(
+                run, "comparison_rows", side_effect=AssertionError("CSV comparison used")
+            ):
+                _, outputs = runner.stage_health()
+            publish.assert_called_once_with(Path(folder).name, [report])
+            self.assertTrue(Path(outputs["summary"]).name == "summary.json")
+            self.assertEqual(list(Path(folder).rglob("*.csv")), [])
+
     def test_new_repo_sits_next_to_study_repos(self):
         report = {"repository": "o/new", "status": "measured",
                   "health": {"status": "neglect_observed", "label": "Neglect", "eligible_requests": 9},

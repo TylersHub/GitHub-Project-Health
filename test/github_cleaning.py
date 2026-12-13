@@ -1,4 +1,4 @@
-"""Validate current Supabase study data and export an unimputed analyst dataset."""
+"""Validate Supabase study data and persist an unimputed training snapshot."""
 
 import argparse
 from collections import Counter
@@ -169,12 +169,7 @@ def write_csv(path, fields, rows):
     replace_file(temporary, path)
 
 
-def export_cleaned(output, rows, audit, threshold_percent=80):
-    output.mkdir(parents=True, exist_ok=True)
-    write_csv(output / "ghph_cleaned.csv", [*METADATA, *PREDICTORS, "maintenance_neglected"], rows)
-    write_csv(output / "features.csv", ["repo_id", *PREDICTORS], rows)
-    write_csv(output / "labels.csv", ["repo_id", "maintenance_neglected"], rows)
-    write_csv(output / "ghph_outcome_audit.csv", list(audit[0]), audit)
+def cleaning_manifest(rows, audit, threshold_percent=80):
     missing = {key: sum(row[key] is None for row in rows) for key in PREDICTORS}
     manifest = {
         "generated_at": datetime.now(timezone.utc).isoformat(),
@@ -222,6 +217,16 @@ def export_cleaned(output, rows, audit, threshold_percent=80):
             "Only listed predictor_columns are model inputs; repo_id is a join key, not a feature",
         ],
     }
+    return manifest
+
+
+def export_cleaned(output, rows, audit, threshold_percent=80):
+    output.mkdir(parents=True, exist_ok=True)
+    write_csv(output / "ghph_cleaned.csv", [*METADATA, *PREDICTORS, "maintenance_neglected"], rows)
+    write_csv(output / "features.csv", ["repo_id", *PREDICTORS], rows)
+    write_csv(output / "labels.csv", ["repo_id", "maintenance_neglected"], rows)
+    write_csv(output / "ghph_outcome_audit.csv", list(audit[0]), audit)
+    manifest = cleaning_manifest(rows, audit, threshold_percent)
     write_json(output / "cleaning_manifest.json", manifest)
     return manifest
 
@@ -229,12 +234,16 @@ def export_cleaned(output, rows, audit, threshold_percent=80):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--screening-dir", type=Path, action="append", required=True)
-    parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--output", type=Path, help="Optional offline CSV export directory")
+    parser.add_argument("--csv-only", action="store_true", help="Export without persisting to Supabase")
+    parser.add_argument("--dataset-output", type=Path, help="Write the persisted dataset ID as JSON")
     parser.add_argument(
-        "--threshold-percent", type=int, choices=(70, 80), default=80,
+        "--threshold-percent", type=int, choices=(70, 80), default=70,
         help="Export label threshold only; stored database labels remain at 80%%",
     )
     args = parser.parse_args(argv)
+    if args.csv_only and (args.output is None or args.dataset_output is not None):
+        parser.error("--csv-only requires --output and cannot use --dataset-output")
     selection = {}
     for folder in args.screening_dir:
         report = load_selection(folder)
@@ -285,12 +294,22 @@ def main(argv=None):
         raise RuntimeError(
             f"Database export failed: {type(error).__name__} SQLSTATE={error.sqlstate}",
         ) from None
-    manifest = export_cleaned(args.output, rows, audit, args.threshold_percent)
+    manifest = cleaning_manifest(rows, audit, args.threshold_percent)
+    dataset_id = None
+    if not args.csv_only:
+        import sys
+        sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+        from ml.warehouse import publish_dataset
+        dataset_id = publish_dataset(rows, audit, manifest)
+    if args.output is not None:
+        export_cleaned(args.output, rows, audit, args.threshold_percent)
+    if args.dataset_output:
+        write_json(args.dataset_output, {"dataset_id": dataset_id})
     print(
-        f"Exported {manifest['rows']} validated rows, {len(PREDICTORS)} predictors, "
+        f"Validated {manifest['rows']} rows, {len(PREDICTORS)} predictors, "
         f"{manifest['positive_labels']} positive {args.threshold_percent}% labels; "
         f"{manifest['rows_with_missing_features']} rows retain undefined features. "
-        f"CSV: {args.output / 'ghph_cleaned.csv'}",
+        f"Dataset: {dataset_id or 'offline CSV export'}",
     )
 
 

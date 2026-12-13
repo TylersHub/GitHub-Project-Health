@@ -1,5 +1,5 @@
 # Scheduled health check: every Monday it retrains the models from the
-# checked-in data and scores every repository in pipeline/watchlist.txt
+# versioned Supabase data and scores every repository in pipeline/watchlist.txt
 # against live GitHub data. Can also be started by hand from the Actions tab,
 # with any stages (for example load,clean,train on a self-hosted runner that
 # holds the saved GitHub caches).
@@ -53,7 +53,7 @@ jobs:
           STAGES: ${{ inputs.stages || 'train,health' }}
           # Read-only GitHub API token. Falls back to the workflow's own token.
           GITHUB_TOKEN: ${{ secrets.GH_API_TOKEN || github.token }}
-          # Only needed for the load stage. Use the ghph_loader login, never the admin one.
+          # Warehouse training, publication and health reports use the loader login.
           GHPH_DATABASE_URL: ${{ secrets.GHPH_DATABASE_URL }}
         run: python -m pipeline.run --stages "$STAGES"
 

@@ -1,61 +1,83 @@
 # Tableau live connection
 
-The project rules require live data in Tableau, with no CSV, Excel or Google Sheets sources: GitHub API → Python → Postgres → Tableau. This guide connects Tableau Desktop straight to the Supabase warehouse with the read only `ghph_tableau` login.
+The production flow is **GitHub API -> Supabase -> versioned cleaned dataset ->
+ML results in Supabase -> Tableau Desktop**. CSVs are retained only for explicit
+offline reproduction; they are not production dashboard sources.
 
-## One time setup (Zihad, Supabase SQL Editor)
+## One-time warehouse setup
 
-1. Run `db/migrations/007_model_results.sql`.
-2. Run `db/seed/model_results_483a22c11137.sql`. It loads the verified development scores from Tyler's run: 1 run, 200 folds, 3 model result rows, 600 scores. It is safe to run twice.
-3. If `ghph_tableau` has no password yet, set one and share it privately:
+An administrator runs `db\migrations\007_model_results.sql`, then
+`db\migrations\008_cleaned_datasets.sql` in Supabase SQL Editor. Both enable RLS
+with policies for the loader and read-only Tableau roles. Do not rerun a
+migration that already succeeded. The `ghph` schema stays private; do not expose
+it or grant public/anon/authenticated access.
 
-   ```sql
-   alter role ghph_tableau password '<generated password>';
-   ```
+Build the cleaned snapshot and train as described in [the ML guide](../ml/README.md).
+The trainer publishes the run, metrics, 200 original-repository folds and 600
+out-of-fold scores together. Enrichment repositories are training-only.
+The old long seed SQL is preserved as a historical artifact; new results are
+published automatically, not manually pasted from CSVs.
 
-## What the current workbook uses (checked 12/09)
+Set the Tableau role's password privately if necessary:
 
-`tableau/GitHub_Project_Health.twbx` has one live Supabase connection, for the monthly heatmap, and six packaged CSV files for everything else: `ghph_cleaned.csv`, `ghph_outcome_audit.csv`, `labels.csv`, `predictions.csv`, `results.csv` and `ab_disagreements.csv`. The project rules allow no flat files, so replace them as below.
+```sql
+alter role ghph_tableau password '<generated password>';
+```
 
-The live connection signs in as `postgres`, the database admin. Switch it to `ghph_tableau`, which can only read. No password is saved in the workbook; change the admin password after the demo.
+## Open the workbook
 
-## Connect Tableau Desktop
+`tableau\GitHub_Project_Health.twbx` contains live PostgreSQL connections only:
+no packaged CSVs or Hyper extracts. Its original field identifiers,
+calculations, relationships, worksheets and dashboards are retained.
+Connections use `ghph_tableau.<project ref>`, not the database administrator.
+No password is saved in the package.
 
-Tableau Public cannot connect to Postgres, so use Tableau Desktop with the student license.
+Open it with Tableau Desktop (Tableau Public does not support live PostgreSQL).
+Supply the Tableau password, the Session pooler host from Supabase's Connect
+dialog, port `5432`, database `postgres`, and require SSL. Keep every source Live.
+Once the warehouse is populated, refresh the workbook. Actual Tableau rendering
+must be checked in Desktop; automated tests verify SQL, fields and source structure.
 
-1. Connect, then To a Server, then **PostgreSQL**.
-2. Server: the Session pooler host from the Supabase Connect dialog. Port `5432`. Database `postgres`.
-3. Username `ghph_tableau.<project ref>`, the password from Zihad, and **Require SSL** checked.
-4. Drag **New Custom SQL** onto the canvas once for each query below, and keep the connection **Live**.
+## Queries
 
-| New data source | Paste this file | Replaces |
-|---|---|---|
-| Repositories | `db/tableau/repositories.sql` | `ghph_cleaned.csv`, `ghph_outcome_audit.csv`, `labels.csv` |
-| Monthly activity | `db/tableau/monthly.sql` | the current monthly extract (or keep it, since it already comes from Postgres) |
-| Model scores | `db/tableau/model_scores.sql` | `predictions.csv`, and `ab_disagreements.csv` (compare `model_a` and `model_b` rows per repository) |
-| Model results | `db/tableau/model_results.sql` | `results.csv` |
+| Source | SQL |
+| --- | --- |
+| Repository features, audit and labels | `db\tableau\repositories.sql` |
+| Original-repository model scores | `db\tableau\model_scores.sql` |
+| Model metrics | `db\tableau\model_results.sql` |
+| A/B classification disagreements | `db\tableau\disagreements.sql` |
+| Monthly workbook relations | `db\tableau\monthly_commits.sql`, `monthly_rollups.sql` |
+| Twenty-month study overview | `db\tableau\monthly.sql` |
+| Study and newly checked repositories | `db\tableau\health_compare.sql` |
 
-Then for each old CSV source: right click it in the Data pane, **Replace Data Source**, and pick the new one. The queries return the same column names and 0/1 values as the CSV files, so existing fields keep working. Close the old CSV sources afterwards.
+Features, labels and model scores reference the **same immutable dataset** through
+`v_latest_model_run`. Cohort membership comes from the database, not hard-coded IDs.
+New health scores identify their model run and remain marked exploratory, not
+interchangeable with out-of-fold development performance.
 
-The read only login stops any query after 60 seconds. If the monthly query hits that limit, switch only that data source to an Extract taken from the same Postgres connection. It still comes from the database, not a file.
+The monthly relations query database measurements, not stale materialized
+rollups or packaged extracts. Uncollected post-cutoff commits and releases
+remain NULL rather than fabricated zero activity.
 
-## Fields to know
+## Interpretation
 
-| Field | Meaning |
-|---|---|
-| `sample_cohort` | `original` (the 200 repositories) or `outcome_selected_enrichment` (50 hand-picked for being neglected); `sample_group` is the same with friendly names |
-| `maintenance_neglected` | The team's label: at least 70% of 5 or more requests neglected (same as the CSV files) |
-| `stored_maintenance_neglected_80` | The stored 80% label, for the sensitivity check only |
-| `neglected_rate` | Share of a repository's requests that were neglected |
-| `bus_factor_group` | 1 Single contributor, 2 Low (2 to 3), 3 Moderate (4 to 5), 4 High (6+) |
-| `model_a_score`, `model_b_score` | Development risk scores; blank for hand-picked repositories |
-| `period` (monthly) | Before cutoff (12 feature months) or After cutoff (8 outcome months) |
+`maintenance_neglected` uses the team's 70% threshold with at least five eligible
+requests. `stored_maintenance_neglected_80` preserves the original 80% rule.
+`sample_cohort` distinguishes 200 original repositories from 50 outcome-selected
+enrichment repositories. Filter population/descriptive charts to the original
+cohort; the enrichment sample is not a prevalence estimate.
 
-## Dashboard checklist before the demo
+Model A and B scores are development ranking scores, not calibrated probabilities.
+Lead the model page with ROC AUC and recall, not accuracy alone. The original
+verified run has only four original-cohort positives; its results are not an
+independent evaluation.
 
-1. **Filter every repository chart to `sample_cohort = original` by default.** In the workbook, "Bus Factor vs. Future Neglect Rate" has a sample_cohort filter that keeps every value, so it shows 43.1% for single contributors. The original 200 alone give 7.5% (single), 1.9% (2 to 3), 0% (4 to 5) and 0% (6+).
-2. **Risk scores and top picks.** The project brief asks for risk scores, top picks and an A/B comparison. Rank original repositories by `model_b_score`: highest is most at risk, lowest are the top picks.
-3. **Model page:** lead with ROC AUC and recall. Label the dummy's precision as not applicable. Remove leftover legends ("Prediction Result", "Measure Names"). State that results are scored on the 200 original repositories. Model B versus A: +0.003 ROC AUC, 95% bootstrap interval −0.046 to +0.048, so no real difference (`python -m ml.ab_test`).
-4. **Activity page:** replace "Repository Stagnation" (every bar is 3) with unanswered requests or PR backlog over time. Show all 20 months. Define the activity level scale. Delete the empty "Sheet 12".
-5. **Rename raw labels:** `outcome_select...` to Hand-picked, "Maintenance Neglec..." to Maintenance neglected, "Contributor Retention 90D" to Contributor retention (90 days).
-6. **One sentence takeaway** on each dashboard.
-7. Save over `tableau/GitHub_Project_Health.twbx` and commit it.
+To regenerate the live package after changing its custom SQL, configure the
+read-only `GHPH_TABLEAU_DATABASE_URL` in `.env`. The converter refreshes PostgreSQL
+field types without saving the password:
+
+```powershell
+python .\tableau\make_live.py
+```
+
+`--offline` preserves cached field types without a database connection.

@@ -8,16 +8,16 @@ import joblib
 import numpy as np
 import pandas as pd
 
-from ml.train import STUDY, positive_scores, read_table, require
+from ml.train import STUDY, development_ids, positive_scores, read_table, require
 
 
 def score_repositories(run_dir, feature_file):
     manifest = json.loads((run_dir / "run_manifest.json").read_text(encoding="utf-8"))
     features = read_table(feature_file)
-    development_ids = read_table(run_dir / "splits.csv").index
+    training_ids = development_ids(run_dir)
     require(not features.empty, "The input CSV must contain at least one repository")
-    require(features.index.intersection(development_ids).empty,
-            "Input includes development repositories. Use the run's predictions.csv for those IDs.")
+    require(features.index.intersection(training_ids).empty,
+            "Input includes development repositories. Use the run's out-of-fold results for original-cohort IDs.")
     study = {key: manifest[key] for key in STUDY}
     study["target_definition"] = manifest["target_definition"]
     for field, expected in study.items():

@@ -44,7 +44,7 @@ jobs:
         run: npm ci --ignore-scripts --no-audit --no-fund
 
       - name: Test, train and compare models
-        run: python -m pipeline.run --stages tests,train,abtest
+        run: python -m pipeline.run --stages tests,train,abtest --source csv
 
       - name: Keep run outputs
         if: always()

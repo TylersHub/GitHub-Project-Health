@@ -62,7 +62,7 @@ Use `--cutoff 2024-11-01` to choose a historical month boundary. Use `--json` to
 .\ml\.venv\Scripts\python.exe -m ml.health https://github.com/OWNER/REPO --run-dir .\ml\outputs\YOUR_RUN_ID
 ```
 
-The command prints Model A and Model B scores when the repository passes the feature-side study checks. These include a full 12-month history, a public non-fork Python repository, the study's 200–20,000 star range, and at least 30 human non-merge commits. The training study also required five future requests to establish a label. A pre-cutoff check cannot verify that requirement. For repos already in the training run at the same cutoff, look for an original-cohort score in `predictions.csv`.
+The command prints Model A and Model B scores when the repository passes the feature-side study checks. These include a full 12-month history, a public non-fork Python repository, the study's 200–20,000 star range, and at least 30 human non-merge commits. The training study also required five future requests to establish a label. A pre-cutoff check cannot verify that requirement. For repos already in the training run at the same cutoff, look for an original-cohort score in `ghph.model_dev_scores` using the run and repository IDs (`predictions.csv` for offline runs only).
 
 A higher score means the model ranks the repository as more likely to meet the specific neglect rule. A score of at least `0.50` triggers a prototype flag. These scores are exploratory, including at recent cutoffs. Independent evaluation is still pending. Use the activity metrics to understand what the report observed. See [the model results](RESULTS.md) for the development comparison.
 

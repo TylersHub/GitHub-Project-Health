@@ -26,7 +26,7 @@ except ImportError as error:
         "\nThen run ml.health using that same interpreter."
     ) from error
 
-from ml.train import ML_DIR, positive_scores
+from ml.train import ML_DIR, development_ids, positive_scores
 
 # The existing collection scripts share modules under test/.
 sys.path.insert(0, str(ML_DIR.parent / "test"))
@@ -184,11 +184,11 @@ def model_scores(run_dir, report):
         return {"status": "unavailable", "reasons": [
             f"The requested cutoff predates the model's training cutoff ({manifest['t0']})."
         ]}
-    development_ids = pd.read_csv(run_dir / "splits.csv", usecols=["repo_id"])["repo_id"]
-    trained_on_repo = development_ids.eq(report["repo_id"]).any()
+    trained_on_repo = report["repo_id"] in development_ids(run_dir)
     if report["cutoff"] == manifest["t0"] and trained_on_repo:
         return {"status": "unavailable", "reasons": [
-            "This repository was part of the saved run at this cutoff. Check predictions.csv for an out-of-fold score."
+            "This repository was part of the saved run at this cutoff. Only original-cohort "
+            "repositories have an out-of-fold score in that run's development results."
         ]}
     threshold = manifest["decision_threshold"]
     estimates = {}
@@ -200,6 +200,7 @@ def model_scores(run_dir, report):
         score = float(positive_scores(model, features)[0])
         estimates[name] = {"score": score, "flagged": score >= threshold}
     return {"status": "exploratory", "scores": estimates, "target": manifest["target_definition"],
+            "run_id": manifest["run_id"],
             "training_cutoff": manifest["t0"], "previously_seen_repo": bool(trained_on_repo),
             "decision_threshold": threshold,
             "note": "This ranking score has no established interpretation as a probability of neglect. "

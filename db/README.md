@@ -4,7 +4,7 @@ Hosted Postgres on Supabase (free plan, us-east-1), project `github-project-heal
 All objects live in schema `ghph`, which is not exposed through the Supabase REST API.
 
 For a new project or missing tables, follow [setup.md](setup.md), then run [verify.sql](verify.sql).
-Migrations run in order: `001_init`, `002_pitch_feedback`, `003_audit_fixes`, `004_collection_integrity`, `005_maintenance_study`, `006_verified_canonical_humans`, `007_model_results`.
+Migrations run in order: `001_init`, `002_pitch_feedback`, `003_audit_fixes`, `004_collection_integrity`, `005_maintenance_study`, `006_verified_canonical_humans`, `007_model_results`, `008_cleaned_datasets`.
 The original deployment was documented through 003; inspect your target project rather than assuming any migration is already applied.
 Migration 004 enforces parent issue/PR relationships and records collection coverage. Its presence in this repository does not mean it has been applied to Supabase.
 Migration 005 adds positively identified human accounts, coverage-gated study
@@ -31,7 +31,9 @@ eligible and neglected counts, the rate, horizon, and `maintenance-neglect-v1`
 target definition. The existing `repo_features`, `repo_labels`, and prediction
 relationships retain their legacy meanings.
 
-The checked-in analyst export uses a versioned 70% threshold and preserves the stored 80% label in its audit. The ML trainer reads those local CSVs, and the saved models write prediction CSVs. See [the ML guide](../ml/README.md) for the offline workflow.
+The cleaned training dataset uses a versioned 70% threshold and preserves the original stored 80% label. Migration 008 stores immutable snapshots: dataset settings and manifest in `cleaned_datasets`, repository predictors, cohort membership and outcome counts in `cleaned_repositories`. `v_cleaned_training` exposes all 41 numerical predictors and derives the two labels separately. Content hashes detect altered snapshots; loader permissions permit insertion, not mutation.
+
+Training reads these snapshots directly and publishes model metrics, original-repository folds, and out-of-fold scores to the migration 007 tables. Every new model run references its dataset. `v_latest_model_run` selects a complete published run so Tableau's features, labels and scores stay aligned. Health-watch reports are stored separately in `health_reports`. New tables enable RLS with policies for `ghph_writer`/`ghph_reader`; public, anon and authenticated API roles have no access. See [the ML guide](../ml/README.md) for setup and explicit offline compatibility.
 
 `v_maintenance_training` exposes numerical predictors followed by separately
 named outcome fields. Exclude **all outcome counts/rates/labels**, repository

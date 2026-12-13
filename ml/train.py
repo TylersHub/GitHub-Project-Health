@@ -1,9 +1,10 @@
-"""Fit the repository health models from the checked-in CSV export."""
+"""Fit repository health models from a versioned Supabase dataset."""
 
 import argparse
 import hashlib
 import json
 import platform
+import sys
 import tempfile
 import warnings
 from importlib.metadata import version
@@ -57,7 +58,8 @@ def require(condition, message):
 
 
 def read_table(path):
-    table = pd.read_csv(path, dtype={"repo_id": "int64"}, keep_default_na=False, na_values=[""])
+    table = pd.read_csv(path, dtype={"repo_id": "int64"}, keep_default_na=False,
+                        na_values=[""], float_precision="round_trip")
     require(table["repo_id"].is_unique and table["repo_id"].gt(0).all(),
             f"{path.name} needs unique positive repo_id values")
     return table.set_index("repo_id").sort_index()
@@ -66,6 +68,10 @@ def read_table(path):
 def load_export(data_dir):
     features, labels, combined, audit = (read_table(data_dir / name) for name in INPUT_FILES[:4])
     manifest = json.loads((data_dir / INPUT_FILES[-1]).read_text(encoding="utf-8"))
+    return validate_tables(features, labels, combined, audit, manifest)
+
+
+def validate_tables(features, labels, combined, audit, manifest):
     require(all(features.index.equals(table.index) for table in (labels, combined, audit)),
             "Repository IDs must match across all four CSVs")
     require(manifest["target_definition"] == TARGET_VERSION
@@ -213,9 +219,23 @@ def sha256(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def run_training(data_dir, output_dir):
-    input_hashes = {name: sha256(data_dir / name) for name in INPUT_FILES}
-    features, target, cohort = load_export(data_dir)
+def development_ids(run_dir):
+    path = run_dir / "splits.json"
+    if path.exists():
+        return pd.Index([row["repo_id"] for row in json.loads(path.read_text(encoding="utf-8"))],
+                        name="repo_id")
+    return read_table(run_dir / "splits.csv").index
+
+
+def run_training(data_dir, output_dir, *, dataset_id=None, connection=None):
+    require(data_dir is None or dataset_id is None, "A CSV export cannot be paired with a warehouse dataset ID")
+    if data_dir is None:
+        from ml.warehouse import load_dataset
+        features, target, cohort, dataset_id = load_dataset(dataset_id, connection)
+        input_hashes = {"warehouse_dataset": dataset_id}
+    else:
+        input_hashes = {name: sha256(data_dir / name) for name in INPUT_FILES}
+        features, target, cohort = load_export(data_dir)
     assignments = assign_folds(target, cohort)
     run_id = uuid4().hex[:12]
     predictions = development_predictions(features, target, assignments, run_id)
@@ -243,6 +263,9 @@ def run_training(data_dir, output_dir):
         "evaluation_status": "Development only. Independent evaluation pending.",
         "score_interpretation": "Class-1 score from training with enrichment; population calibration unverified.",
     }
+    manifest["input_source"] = "supabase" if data_dir is None else "csv"
+    if dataset_id is not None:
+        manifest["dataset_id"] = dataset_id
 
     output_dir.mkdir(parents=True, exist_ok=True)
     destination = output_dir / run_id
@@ -256,23 +279,38 @@ def run_training(data_dir, output_dir):
             check_rows = features.head(10)
             np.testing.assert_allclose(positive_scores(model, check_rows),
                                        positive_scores(joblib.load(artifact), check_rows))
-        assignments.to_csv(run_dir / "splits.csv")
-        predictions.to_csv(run_dir / "predictions.csv", index=False)
-        pd.DataFrame.from_dict(manifest["development_diagnostics_at_threshold"], orient="index").to_csv(
-            run_dir / "results.csv", index_label="model_id"
-        )
+        assignments.reset_index().to_json(run_dir / "splits.json", orient="records", indent=2)
+        if data_dir is not None:
+            assignments.to_csv(run_dir / "splits.csv")
+            predictions.to_csv(run_dir / "predictions.csv", index=False)
+            pd.DataFrame.from_dict(manifest["development_diagnostics_at_threshold"], orient="index").to_csv(
+                run_dir / "results.csv", index_label="model_id"
+            )
         (run_dir / "run_manifest.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+        if data_dir is None:
+            from ml.warehouse import publish_run
+            publish_run(manifest, assignments, predictions, connection)
         run_dir.rename(destination)
     return destination
 
 
-def main():
+def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--data-dir", type=Path, default=DATA_DIR, help="Directory containing the cleaned export")
+    parser.add_argument("--data-dir", type=Path, help="Cleaned export directory (requires --source csv)")
+    parser.add_argument("--source", choices=("supabase", "csv"), default="supabase")
+    parser.add_argument("--dataset-id", help="Pinned Supabase dataset; default: latest 70%% dataset")
     parser.add_argument("--output-dir", type=Path, default=ML_DIR / "outputs", help="Parent of generated run folders")
-    args = parser.parse_args()
-    print(f"Saved ML run to {run_training(args.data_dir, args.output_dir)}")
+    args = parser.parse_args(argv)
+    if args.source == "supabase" and args.data_dir is not None:
+        parser.error("--data-dir requires --source csv")
+    if args.source == "csv" and args.dataset_id:
+        parser.error("--dataset-id cannot be used with --source csv")
+    result = run_training((args.data_dir or DATA_DIR) if args.source == "csv" else None,
+                          args.output_dir, dataset_id=args.dataset_id)
+    print(f"Saved ML run to {result}")
 
 
 if __name__ == "__main__":
+    if not __package__:  # Also support the original `python ml/train.py` entry point.
+        sys.path.insert(0, str(ML_DIR.parent))
     main()
