@@ -69,7 +69,7 @@ class TableauOutputTest(unittest.TestCase):
             args = run.build_parser().parse_args(["--repo", "o/new"])
             runner = run.Runner(args, Path(folder))
 
-            def call(command, *, stdout_path):
+            def call(command, *, stdout_path, attempts=1):
                 stdout_path.write_text(json.dumps(report), encoding="utf-8")
                 return "health"
 
